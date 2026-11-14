@@ -1,5 +1,65 @@
 # Changelog
 
+## v1.4 — 14 Nov 2026
+
+**Any AI link outside Claude.** Settings → AI link now works with any Anthropic-compatible or OpenAI-compatible service, from Travis's v1.4 brief. Inside Claude nothing changes: the call stays keyless. Data key, data shape, merge rules, the no-delete rules, the damaged-record guard, Build it, zip and Push to GitHub are unchanged. `src/App.jsx` still imports only `react`. The Expo app stays at 1.2.0.
+
+### Settings → AI link
+
+- New **Provider** (Anthropic, OpenAI, OpenRouter, Groq, Custom), **Base URL** and, for Custom, **API style** (OpenAI-compatible or Anthropic-compatible). Proxy URL, API key, Model and Max reply length stay.
+- Base URL presets:
+  - Anthropic `https://api.anthropic.com/v1`
+  - OpenAI `https://api.openai.com/v1`
+  - OpenRouter `https://openrouter.ai/api/v1`
+  - Groq `https://api.groq.com/openai/v1`
+  - Custom: blank (for example `http://localhost:11434/v1` for Ollama).
+- Choosing a provider fills its preset when the Base URL is empty **or still holds another provider's preset**, so switching OpenAI → Groq doesn't leave the OpenAI address behind. A URL you typed is kept.
+- Choosing a non-Anthropic provider clears the default Claude model name, because their model names differ. Switching back to Anthropic puts it back.
+- The card shows exactly where calls will go, says when a local server needs no key, and notes that a local server must allow the page's address (for Ollama, `OLLAMA_ORIGINS`).
+- Default provider is **Anthropic**, so a saved v1.3 set-up sends exactly the same request as before (checked by test).
+- All of this stays on the device only (`cali_valley_bots_settings_v1`). It is never in the record, a backup, an export or Sync (checked by test).
+
+### How calls are made (`callAI`)
+
+- **Proxy URL set:** used exactly as before, receiving the v1.3 Anthropic-style request, with no key headers.
+- **Otherwise, two styles:**
+  - **Anthropic:** `<base>/messages`, with `x-api-key`, `anthropic-version: 2023-06-01` and `anthropic-dangerous-direct-browser-access: true`. Body `{ model, max_tokens, system, messages }`. The reply text comes from `content[].text`, and `stop_reason` is passed through.
+  - **OpenAI:** `<base>/chat/completions` (or the Base URL itself if it already ends that way), with `Authorization: Bearer <key>` (left out when the key is empty). Body `{ model, max_tokens, messages: [system, ...messages] }`. The reply text comes from `choices[0].message.content`.
+- **Stop reason:** still returns `{ text, stop }`. OpenAI's `length` is reported as `max_tokens` and `stop` as `end_turn`, so Build it still marks a cut-short file and **Resume** rewrites it.
+- **No key on a local server:** an empty key is allowed when the Base URL is `localhost`, `*.localhost`, `127.x`, `::1` or `0.0.0.0`.
+- **Retries:** retry, backoff and the stop-at-once rule for 400/401/403 are unchanged.
+- **One addition (not in the brief):** if an OpenAI-style server answers 400 saying `max_completion_tokens` is needed (newer OpenAI models refuse `max_tokens`), the call is resent once with that name. This doesn't use up a retry.
+
+### Messages
+
+- **No AI link:** the message now says to add a Base URL and API key (a local server needs no key), or a Proxy URL. It no longer mentions only an Anthropic key. The Build it note was changed the same way.
+- **Outside Claude:**
+  - a failed connection says to check the Base URL, the server, CORS, or to use a Proxy URL;
+  - 404 points to the Base URL and model name;
+  - 400 points to the model name or account credit.
+- **Inside Claude:** messages are unchanged.
+
+### Tests
+
+- `npm run test:v14` (`tests/v14-unit.mjs`, 56 checks, mocked fetch, no network):
+  - the Anthropic body and headers for the default provider, and a saved v1.3 settings object sending the identical v1.3 request;
+  - the OpenAI body and headers for openai, openrouter, groq and custom;
+  - an empty key allowed for localhost, with no Authorization header;
+  - the Proxy URL overriding everything;
+  - inside Claude unchanged for every provider;
+  - reply parsing and the `length` → `max_tokens` mapping;
+  - the `max_completion_tokens` resend, the 401/400 stop-at-once rule and 429 retries;
+  - the new messages, and the react-only import.
+- `tests/v14-e2e.py` (Playwright, headless Chromium, every AI server mocked, 27 checks):
+  - Settings presets and rules, plus save and reload;
+  - the "no AI link" note;
+  - the War Room (11 takes plus synthesis) and Build it through a key-less local OpenAI-style server, with a cut-short file detected and the zip downloaded;
+  - OpenAI with a Bearer key and the `max_completion_tokens` resend;
+  - Proxy override;
+  - inside Claude (simulated `window.storage`) still keyless with the default model;
+  - backup and record free of AI settings, and no page errors.
+- `npm run test:v13`: 41 of 41 still pass. `tests/v13-e2e.py`: 21 of 22. The one failure is its check that the Settings header says "v1.3", which now reads v1.4. That test file was left unchanged.
+
 ## v1.3 — 13 Nov 2026
 
 Turn a signed-off build into a real app: **Build it**, **Download zip** and **Push to GitHub**. Approved by Tony at 23:50 UK on 13 Nov 2026. Data key, merge rules and the no-delete rules are unchanged. `src/App.jsx` still imports only `react` (the zip writer and the GitHub client are inline), so it still pastes straight into Claude. Fix 4 (a Sync-blocked message inside Claude) is still on hold.

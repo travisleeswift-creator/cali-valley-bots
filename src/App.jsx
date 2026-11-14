@@ -1,15 +1,16 @@
 import { useState, useEffect, useRef } from "react";
 
 /* ────────────────────────────────────────────────────────────────
-   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v1.3, built on GT Team Console v3.2)
+   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v1.4, built on GT Team Console v3.2)
    11 workers · any project / any app · individual chat · auto-relay
    chaining · MULTI-SEND · INBOX · War Room · Sign-off Ledger ·
    RECORDS (every input from every worker, per project).
 
    RUNS INSIDE CLAUDE (as an artifact) AND ON ANY WEBSITE:
    · Inside Claude: window.storage + keyless Claude calls, exactly as before.
-   · Outside Claude: browser localStorage + your own Anthropic API key
-     or proxy URL (Settings tab, stored only on this device).
+   · Outside Claude: browser localStorage + any AI link you choose —
+     Anthropic, OpenAI, OpenRouter, Groq or your own OpenAI- or Anthropic-
+     compatible server — or a proxy URL (Settings tab, stored only on this device).
 
    DATA SAFETY:
    · Writes to its OWN key (cali_valley_bots_v1). gt_console_v3/v2/v1
@@ -43,6 +44,17 @@ import { useState, useEffect, useRef } from "react";
    · Download zip (inline zip writer, Copy fallback as one text bundle).
    · Push to GitHub: a NEW repo, every file in one commit (git data API).
      The token lives in this browser only — never in a backup, export or Sync.
+
+   v1.4 — ANY AI LINK OUTSIDE CLAUDE (data key and shape unchanged):
+   · Settings → AI link gains Provider (Anthropic, OpenAI, OpenRouter, Groq,
+     Custom), Base URL and, for Custom, API style. Two request styles only:
+     Anthropic (/messages) and OpenAI (/chat/completions). Default provider is
+     Anthropic, so an existing set-up behaves exactly as before.
+   · A Proxy URL still overrides everything. A local server (localhost) needs
+     no key. Inside Claude the keyless call is untouched.
+   · callAI still returns { text, stop }; an OpenAI "length" stop is reported as
+     "max_tokens" so Build it still spots a file that was cut short.
+   · Settings stay on this device only — never in the record, backup, export or Sync.
 ──────────────────────────────────────────────────────────────── */
 
 const APP_NAME = "Cali Valley Bots";
@@ -132,8 +144,72 @@ async function setAsideRaw(raw, why = "unreadable") {
 }
 
 /* ── AI settings (only used outside Claude; inside Claude calls stay keyless) ── */
-const DEFAULT_SETTINGS = { apiKey: "", proxyUrl: "", model: DEFAULT_MODEL, maxTokens: DEFAULT_MAX_TOKENS, syncUrl: DEFAULT_SYNC_URL, syncCode: "" };
+const DEFAULT_SETTINGS = { provider: "anthropic", baseUrl: "", apiStyle: "openai", apiKey: "", proxyUrl: "", model: DEFAULT_MODEL, maxTokens: DEFAULT_MAX_TOKENS, syncUrl: DEFAULT_SYNC_URL, syncCode: "" };
 let AI = { ...DEFAULT_SETTINGS };
+
+/* v1.4 — AI link providers. Two request styles only: "anthropic" (/messages)
+   and "openai" (/chat/completions). Custom picks its style in Settings. */
+const AI_PROVIDERS = [
+  { id: "anthropic", label: "Anthropic", base: "https://api.anthropic.com/v1", style: "anthropic" },
+  { id: "openai", label: "OpenAI", base: "https://api.openai.com/v1", style: "openai" },
+  { id: "openrouter", label: "OpenRouter", base: "https://openrouter.ai/api/v1", style: "openai" },
+  { id: "groq", label: "Groq", base: "https://api.groq.com/openai/v1", style: "openai" },
+  { id: "custom", label: "Custom — any compatible server", base: "", style: null },
+];
+const providerOf = s => AI_PROVIDERS.find(p => p.id === (s && s.provider)) || AI_PROVIDERS[0];
+const aiStyleOf = s => providerOf(s).style || (s && s.apiStyle === "anthropic" ? "anthropic" : "openai");
+const aiBaseOf = s => (String((s && s.baseUrl) || "").trim() || providerOf(s).base).replace(/\/+$/, "");
+function isLocalUrl(u) {
+  try {
+    const h = new URL(u).hostname.replace(/^\[|\]$/g, "");
+    return h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0.0.0.0" || /^127\./.test(h);
+  } catch (_) { return false; }
+}
+function aiEndpointOf(s) {
+  const base = aiBaseOf(s);
+  if (!base) return "";
+  if (aiStyleOf(s) === "anthropic") return /\/messages$/.test(base) ? base : `${base}/messages`;
+  return /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
+}
+/* Outside Claude: a proxy URL, or an endpoint plus a key (a local server needs no key). */
+function aiLinkReady(s) {
+  if (!s) return false;
+  if (s.proxyUrl) return true;
+  const url = aiEndpointOf(s);
+  return !!url && (!!s.apiKey || isLocalUrl(url));
+}
+/* The request callAI sends. Inside Claude and through a proxy it is exactly the
+   v1.3 request; otherwise it is built from Provider + Base URL + key + model. */
+function buildAIRequest(s, { outside, system, messages, maxTokens }) {
+  const max = Math.max(256, Number(maxTokens) || Number(s.maxTokens) || DEFAULT_MAX_TOKENS);
+  if (!outside || s.proxyUrl) {
+    return { style: "anthropic", url: outside ? s.proxyUrl : "https://api.anthropic.com/v1/messages",
+      headers: { "Content-Type": "application/json" },
+      body: { model: (outside && s.model) || DEFAULT_MODEL, max_tokens: max, system, messages } };
+  }
+  const style = aiStyleOf(s), url = aiEndpointOf(s);
+  const headers = { "Content-Type": "application/json" };
+  if (style === "anthropic") {
+    if (s.apiKey) headers["x-api-key"] = s.apiKey;
+    headers["anthropic-version"] = "2023-06-01";
+    headers["anthropic-dangerous-direct-browser-access"] = "true";
+    return { style, url, headers, body: { model: s.model || DEFAULT_MODEL, max_tokens: max, system, messages } };
+  }
+  if (s.apiKey) headers.Authorization = `Bearer ${s.apiKey}`;
+  return { style, url, headers, body: { model: s.model, max_tokens: max, messages: [{ role: "system", content: system }, ...messages] } };
+}
+/* Reads either style's reply into { text, stop }. OpenAI "length" → "max_tokens". */
+function parseAIReply(style, data) {
+  if (style === "openai") {
+    const ch = (data && Array.isArray(data.choices) && data.choices[0]) || {};
+    const c = ch.message ? ch.message.content : ch.text;
+    const text = (Array.isArray(c) ? c.map(x => (typeof x === "string" ? x : (x && x.text) || "")).join("\n") : String(c || "")).trim();
+    const fr = ch.finish_reason || "";
+    return { text, stop: fr === "length" ? "max_tokens" : fr === "stop" ? "end_turn" : fr };
+  }
+  const text = ((data && data.content) || []).filter(b => b.type === "text").map(b => b.text).join("\n").trim();
+  return { text, stop: (data && data.stop_reason) || "" };
+}
 
 function projectContext(proj) {
   return proj ? `PROJECT: ${proj.name}\n${proj.brief || "(No brief written yet — ask the operator what the app is before assuming.)"}` : "";
@@ -237,7 +313,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* Retries transient failures (429, 5xx, network) with backoff + jitter.
    Inside Claude: keyless call, exactly as before. Outside Claude: proxy URL
-   if set, else direct to Anthropic with the key from Settings. */
+   if set, else the provider in Settings (v1.4: Anthropic- or OpenAI-style). */
 async function callClaude(system, messages, attempts = 4) {
   return (await callAI(system, messages, { attempts })).text;
 }
@@ -245,26 +321,28 @@ async function callClaude(system, messages, attempts = 4) {
    short) and can ask for a longer reply — used by Build it. */
 async function callAI(system, messages, { attempts = 4, maxTokens } = {}) {
   const outside = !hasClaudeStorage();
-  const useProxy = outside && !!AI.proxyUrl;
-  const url = useProxy ? AI.proxyUrl : "https://api.anthropic.com/v1/messages";
-  const headers = { "Content-Type": "application/json" };
-  if (outside && !useProxy && AI.apiKey) {
-    headers["x-api-key"] = AI.apiKey;
-    headers["anthropic-version"] = "2023-06-01";
-    headers["anthropic-dangerous-direct-browser-access"] = "true";
-  }
-  const body = JSON.stringify({ model: (outside && AI.model) || DEFAULT_MODEL, max_tokens: Math.max(256, Number(maxTokens) || Number(AI.maxTokens) || DEFAULT_MAX_TOKENS), system, messages });
+  const req = buildAIRequest(AI, { outside, system, messages, maxTokens });
+  let body = req.body;
   let last = "unknown";
   for (let i = 0; i < attempts; i++) {
     try {
-      const res = await fetch(url, { method: "POST", headers, body });
+      const res = await fetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(body) });
       if (res.ok) {
-        const data = await res.json();
-        const txt = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("\n").trim();
-        if (txt) return { text: txt, stop: data.stop_reason || "" };
+        const r = parseAIReply(req.style, await res.json());
+        if (r.text) return r;
         last = "empty";
       } else {
         last = String(res.status);
+        /* Newer OpenAI models refuse max_tokens and ask for max_completion_tokens:
+           resend once with that name (doesn't use up an attempt). */
+        if (res.status === 400 && req.style === "openai" && "max_tokens" in body) {
+          const why = await res.text().catch(() => "");
+          if (/max_completion_tokens/.test(why)) {
+            const { max_tokens, ...rest } = body;
+            body = { ...rest, max_completion_tokens: max_tokens };
+            i--; continue;
+          }
+        }
         if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(last);
       }
     } catch (e) {
@@ -280,9 +358,15 @@ function errorLine(code) {
   const outside = !hasClaudeStorage();
   if (code === "429") return "Hit the rate limit — too many of us calling at once. I retried a few times and it still bounced. Wait a few seconds and press Retry.";
   if (code === "empty") return "The link opened but came back empty. Press Retry.";
-  if (code === "network") return outside && !AI.apiKey && !AI.proxyUrl ? "No AI link set up on this device. Open Settings and add your Anthropic API key or a proxy URL, then press Retry." : "Network dropped mid-call. Nothing was lost — press Retry.";
+  if (code === "network") {
+    if (!outside) return "Network dropped mid-call. Nothing was lost — press Retry.";
+    if (!aiLinkReady(AI)) return "No AI link set up on this device. Open Settings → AI link and add a Base URL and API key (a local server needs no key), or a Proxy URL, then press Retry.";
+    return "Couldn't reach the AI link. Check the Base URL, that the server is running, and that it accepts calls from this page (CORS) — or use a Proxy URL. Nothing was lost — press Retry.";
+  }
   if (/^5\d\d$/.test(code)) return `Server error ${code} upstream. Press Retry in a moment.`;
-  if (["401", "403"].includes(code) && outside) return `Request rejected (${code}). Check the API key or proxy URL in Settings, then press Retry.`;
+  if (["401", "403"].includes(code) && outside) return `Request rejected (${code}). Check the API key, Base URL or Proxy URL in Settings, then press Retry.`;
+  if (code === "400" && outside) return "Request rejected (400). Usually the model name isn't one your provider offers, or the account is out of credit. Check Settings — this won't fix itself by retrying.";
+  if (code === "404" && outside) return "Not found (404). Check the Base URL and the model name in Settings, then press Retry.";
   if (["400", "401", "403"].includes(code)) return `Request rejected (${code}). This one won't fix itself by retrying — tell your operator.`;
   return `Call failed (${code}). Press Retry.`;
 }
@@ -549,7 +633,7 @@ const kb = s => `${Math.max(1, Math.round((s || "").length / 1024)).toLocaleStri
    Everything is inline (no zip or GitHub library), so this file still
    imports nothing but react and still pastes straight into Claude.
 ────────────────────────────────────────────────────────────── */
-const APP_VERSION = "1.3";
+const APP_VERSION = "1.4";
 const GH_TOKEN_KEY = "cali_valley_bots_github_v1";   // this browser only — never in the record, a backup, an export or Sync
 const GH_API = "https://api.github.com";
 const MAX_CODE_FILES = 24;
@@ -1388,6 +1472,22 @@ export default function App() {
     setSyncing(false);
   }
 
+  /* v1.4: choosing a provider fills its Base URL when the field is empty or still
+     holds another provider's preset; a URL you typed yourself is kept. The Claude
+     default model is cleared for non-Anthropic providers (their names differ). */
+  function pickProvider(id) {
+    setSettingsDraft(s => {
+      const next = AI_PROVIDERS.find(p => p.id === id) || AI_PROVIDERS[0];
+      const cur = String(s.baseUrl || "").trim().replace(/\/+$/, "");
+      const untouched = !cur || AI_PROVIDERS.some(p => p.base && p.base === cur);
+      const baseUrl = next.base && untouched ? next.base : s.baseUrl;
+      let model = s.model;
+      if (next.style !== "anthropic" && model === DEFAULT_MODEL) model = "";
+      if (next.id === "anthropic" && !model) model = DEFAULT_MODEL;
+      return { ...s, provider: next.id, baseUrl, model };
+    });
+  }
+
   function saveSettings() {
     const s = { ...settingsDraft, maxTokens: Math.max(256, Math.min(64000, Number(settingsDraft.maxTokens) || DEFAULT_MAX_TOKENS)) };
     AI = s; setSettings(s); setSettingsDraft(s);
@@ -1485,10 +1585,10 @@ export default function App() {
   const updBuild = (bpid, id, fn) => updProj(bpid, p => ({ ...p, codeBuilds: (p.codeBuilds || []).map(b => b.id === id ? { ...fn(b), updatedAt: Date.now() } : b) }));
   const updFile = (bpid, id, path, patch) => updBuild(bpid, id, b => ({ ...b, files: b.files.map(f => f.path === path ? { ...f, ...patch } : f) }));
   const getBuild = (bpid, id) => { const p = dataRef.current.projects[bpid]; return p ? (p.codeBuilds || []).find(b => b.id === id) : null; };
-  const aiMissing = () => !hasClaudeStorage() && !AI.apiKey && !AI.proxyUrl;
+  const aiMissing = () => !hasClaudeStorage() && !aiLinkReady(AI);
   const openSettingsAct = { label: "Open Settings", run: () => { setCodeView(null); setSettingsDraft(AI); setView("settings"); } };
   function noAiNote() {
-    setDataNote("Build it needs an AI link, and this browser doesn't have one. Fix: open Settings → AI link, paste a proxy URL or an Anthropic API key, press Save settings, then press Build it again. (Inside Claude no key is needed.)", [openSettingsAct]);
+    setDataNote("Build it needs an AI link, and this browser doesn't have one. Fix: open Settings → AI link, pick a provider and paste its API key (or a Base URL for your own server, or a Proxy URL), press Save settings, then press Build it again. (Inside Claude no key is needed.)", [openSettingsAct]);
   }
   const fileTokens = () => Math.min(16000, Math.max(8000, Number(AI.maxTokens) || DEFAULT_MAX_TOKENS));
 
@@ -2341,14 +2441,30 @@ export default function App() {
             <div className="scroll" ref={scrollRef}>
               <div className="set-card">
                 <div className="set-h">AI link</div>
-                <p className="set-p">{inClaude ? "Inside Claude the team calls Claude directly with no key — these fields are ignored here." : "Outside Claude the team needs an AI link. Use a proxy URL (recommended — your key stays on your server) or paste an Anthropic API key. Both stay on this device only and are never exported or synced."}</p>
-                <label className="fld"><span>Proxy URL <em>optional</em></span>
-                  <input value={settingsDraft.proxyUrl} placeholder="https://your-proxy.example.com/v1/messages" onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, proxyUrl: v })); }} /></label>
-                <label className="fld"><span>Anthropic API key <em>optional</em></span>
-                  <input type="password" autoComplete="off" value={settingsDraft.apiKey} placeholder="sk-ant-…" onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, apiKey: v })); }} /></label>
+                <p className="set-p">{inClaude ? "Inside Claude the team calls Claude directly with no key — these fields are ignored here." : "Outside Claude the team needs an AI link: Anthropic, OpenAI, OpenRouter, Groq, or your own OpenAI- or Anthropic-compatible server (Ollama, LM Studio, vLLM and similar). Pick a provider, check the Base URL, then paste its API key and the model name. A Proxy URL, if set, overrides all of this (recommended — your key stays on your server). Everything here stays on this device only and is never exported or synced."}</p>
                 <div className="set-grid">
-                  <label className="fld"><span>Model</span>
-                    <input value={settingsDraft.model} onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, model: v })); }} /></label>
+                  <label className="fld"><span>Provider</span>
+                    <select value={settingsDraft.provider || "anthropic"} onChange={e => pickProvider(e.target.value)}>
+                      {AI_PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                    </select></label>
+                  {(settingsDraft.provider || "anthropic") === "custom" && (
+                    <label className="fld"><span>API style</span>
+                      <select value={settingsDraft.apiStyle === "anthropic" ? "anthropic" : "openai"} onChange={e => { const v = e.target.value; setSettingsDraft(s => ({ ...s, apiStyle: v })); }}>
+                        <option value="openai">OpenAI-compatible (/chat/completions)</option>
+                        <option value="anthropic">Anthropic-compatible (/messages)</option>
+                      </select></label>
+                  )}
+                </div>
+                <label className="fld"><span>Base URL</span>
+                  <input value={settingsDraft.baseUrl || ""} placeholder={providerOf(settingsDraft).base || "http://localhost:11434/v1"} onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, baseUrl: v })); }} /></label>
+                <p className="set-p set-note">{settingsDraft.proxyUrl ? <>Calls go to your Proxy URL (it overrides the provider).</> : aiEndpointOf(settingsDraft) ? <>Calls go to <code>{aiEndpointOf(settingsDraft)}</code>{isLocalUrl(aiEndpointOf(settingsDraft)) ? " — a local server needs no key, but it must accept calls from this page (for Ollama, add this site to OLLAMA_ORIGINS)." : "."}</> : <>Add the Base URL of your server, for example http://localhost:11434/v1 for Ollama.</>}</p>
+                <label className="fld"><span>Proxy URL <em>optional · overrides the provider</em></span>
+                  <input value={settingsDraft.proxyUrl} placeholder="https://your-proxy.example.com/v1/messages" onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, proxyUrl: v })); }} /></label>
+                <label className="fld"><span>API key <em>{isLocalUrl(aiEndpointOf(settingsDraft)) ? "optional for a local server" : "needed unless you use a Proxy URL"}</em></span>
+                  <input type="password" autoComplete="off" value={settingsDraft.apiKey} placeholder={aiStyleOf(settingsDraft) === "anthropic" ? "sk-ant-…" : "your provider's API key"} onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, apiKey: v })); }} /></label>
+                <div className="set-grid">
+                  <label className="fld"><span>Model{aiStyleOf(settingsDraft) === "anthropic" ? null : <em> exact id your provider lists</em>}</span>
+                    <input value={settingsDraft.model} placeholder={aiStyleOf(settingsDraft) === "anthropic" ? DEFAULT_MODEL : "model id from your provider"} onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, model: v })); }} /></label>
                   <label className="fld"><span>Max reply length (tokens)</span>
                     <input type="number" min="256" max="64000" value={settingsDraft.maxTokens} onChange={e => { const v = e.target.value; setSettingsDraft(s => ({ ...s, maxTokens: v })); }} /></label>
                 </div>
@@ -3099,8 +3215,11 @@ const CSS = `
 .fld{display:block;margin-bottom:14px;}
 .fld>span{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
 .fld>span em{color:var(--a,var(--gold));font-style:normal;letter-spacing:.05em;}
-.fld input,.fld textarea{width:100%;background:rgba(6,9,23,.5);color:var(--text);border:1px solid var(--hair);border-radius:11px;padding:10px 12px;font-family:inherit;font-size:13.5px;outline:none;resize:none;transition:border-color .15s,box-shadow .15s;}
-.fld input:focus,.fld textarea:focus{border-color:var(--a,var(--gold));box-shadow:0 0 0 4px color-mix(in srgb,var(--a,#F4B860) 16%,transparent);}
+.fld input,.fld textarea,.fld select{width:100%;background:rgba(6,9,23,.5);color:var(--text);border:1px solid var(--hair);border-radius:11px;padding:10px 12px;font-family:inherit;font-size:13.5px;outline:none;resize:none;transition:border-color .15s,box-shadow .15s;}
+.fld input:focus,.fld textarea:focus,.fld select:focus{border-color:var(--a,var(--gold));box-shadow:0 0 0 4px color-mix(in srgb,var(--a,#F4B860) 16%,transparent);}
+.set-note{font-size:12.5px;margin-top:-6px;}
+.set-note code{font-family:var(--mono);font-size:11.5px;word-break:break-all;}
+.fld select option{background:#0B1022;color:var(--text);}
 .gate-row{display:flex;gap:8px;flex-wrap:wrap;}
 .gate-check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);background:rgba(6,9,23,.4);border:1px solid var(--hair);border-radius:11px;padding:9px 12px;cursor:pointer;transition:color .15s,border-color .15s,background .15s;}
 .gate-check.on{color:var(--green);border-color:rgba(127,214,168,.48);background:rgba(127,214,168,.08);}

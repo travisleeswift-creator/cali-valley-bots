@@ -3,3 +3,4 @@ dist
 .deploy
 tests/.sample-*.zip
 tests/.app-under-test.mjs
+tests/.app-under-test-v14.mjs

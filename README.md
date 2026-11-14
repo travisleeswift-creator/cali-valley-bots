@@ -1,4 +1,4 @@
-# Cali Valley Bots — Team Console (v1.3)
+# Cali Valley Bots — Team Console (v1.4)
 
 An 11-person AI build team (Marcus, Elena, Kai, Levi, Nicole, Sophia, Alexander, Diego, Amara, Isabella, Jonas) that can work on **any app**, and (v1.3) turn a signed-off build into a runnable app, a zip and a GitHub repo. Built on GT Team Console v3.2. Each worker carries their **full CV** in every call (v1.2), plus a short team summary and what they own.
 
@@ -18,7 +18,14 @@ There is also a native phone app in **`/expo`** (Expo, opens in Expo Go) with th
 - **Build it, Download zip, Push to GitHub (v1.3):** on any signed-off build in the Ledger, **Build it** has the team write a complete, runnable app. Marcus plans the files, then each owner writes theirs one at a time. The code view shows progress, a file tree and a preview of every file. The result is kept in the project record, and **Resume** finishes an interrupted build.
   - **Download zip** makes the zip in the browser, with **Copy instead** (every file as one text document) if the download doesn't appear.
   - **Push to GitHub** creates a **new** repo on your account (private by default) and commits every file in one commit. It never writes to an existing repo. It needs a fine-grained token in Settings → GitHub (All repositories; Administration and Contents read/write). The token stays in this browser only and is never in a backup, an export or Sync.
-  - Build it needs an AI link: inside Claude, none; on the live site, a proxy URL or an Anthropic API key in Settings. Push to GitHub works on the live site. Claude's artifact preview may block calls to api.github.com, so use Download zip there.
+  - Build it needs an AI link: inside Claude, none; on the live site, any AI link in Settings (v1.4 — see **Any AI link** below). Push to GitHub works on the live site. Claude's artifact preview may block calls to api.github.com, so use Download zip there.
+- **Any AI link (v1.4):** outside Claude, Settings → AI link works with any Anthropic-compatible or OpenAI-compatible service. Pick a **Provider** — Anthropic, OpenAI, OpenRouter, Groq or **Custom** (your own server: Ollama, LM Studio, vLLM and similar) — check the **Base URL**, then paste the **API key** and the **model** name.
+  - Choosing a provider fills its Base URL (when the field is empty or still holds another provider's preset). A URL you typed is kept. The screen shows exactly where calls will go.
+  - Two request styles only: Anthropic (`/messages`, `x-api-key`) and OpenAI (`/chat/completions`, `Authorization: Bearer`). **Custom** lets you pick the style. A Base URL that already ends in `/messages` or `/chat/completions` is used as it is.
+  - A server on `localhost` (or `127.x`, `::1`) needs no key. It must accept calls from the page's address (CORS) — for Ollama, add the site to `OLLAMA_ORIGINS`.
+  - A **Proxy URL** still overrides everything and gets exactly the v1.3 request. Inside Claude the keyless call is unchanged, whatever Settings say.
+  - Default provider is Anthropic, so an existing set-up behaves exactly as before. Settings stay on that device only — never in the record, a backup, an export or Sync.
+  - If OpenAI answers that a model needs `max_completion_tokens` instead of `max_tokens`, the call is resent once with that name.
 - **Records:** every input from every worker on the project is filed with its time, worker and source. That covers chat replies, multi-send answers, relay hand-offs, war-room takes, chair syntheses and sign-offs, plus your own messages.
   - Filter by worker or source, and search one project or all of them.
   - Export as **Markdown**, **JSON** or **CSV**. The CSV columns match the Notion "Cali Valley Bots — Worker Records" database: Summary, Project, Worker, Source, Handed to, Input, When, Crypto gate (Levi), QA gate (Jonas).
@@ -39,7 +46,7 @@ There is also a native phone app in **`/expo`** (Expo, opens in Expo Go) with th
 | | Storage | AI calls |
 |---|---|---|
 | Inside Claude (artifact) | `window.storage` | Keyless Claude calls, as before |
-| Any browser / the live site | `localStorage` | Settings → proxy URL (recommended) or your Anthropic API key, kept on that device only |
+| Any browser / the live site | `localStorage` | Settings → AI link: a proxy URL (recommended), or Anthropic, OpenAI, OpenRouter, Groq or your own compatible server with its key — kept on that device only |
 
 Data key: `cali_valley_bots_v1`. The old `gt_console_v3`, `v2` and `v1` keys are read once on first run and are never written to or deleted.
 
@@ -50,6 +57,8 @@ npm install
 npm run dev      # local
 npm run build    # production build in dist/
 npm run test:v13 # v1.3 unit checks (zip + mocked GitHub; no network)
+npm run test:v14 # v1.4 unit checks (any AI link, mocked; no network)
+python3 tests/v14-e2e.py # v1.4 browser checks (needs `npx vite preview --port 4173` running; AI mocked)
 ```
 
 ## Deploy (Cloudflare Workers, free tier)
