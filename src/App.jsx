@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 
 /* ────────────────────────────────────────────────────────────────
-   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v1.2, built on GT Team Console v3.2)
+   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v1.3, built on GT Team Console v3.2)
    11 workers · any project / any app · individual chat · auto-relay
    chaining · MULTI-SEND · INBOX · War Room · Sign-off Ledger ·
    RECORDS (every input from every worker, per project).
@@ -35,6 +35,14 @@ import { useState, useEffect, useRef } from "react";
    · A saved record that can't be read is set aside under a dated key and
      checked before anything is written; saves run one at a time, newest
      state last, so a slow write can't roll the record back.
+
+   v1.3 — BUILD IT, DOWNLOAD ZIP, PUSH TO GITHUB (data key unchanged; each
+   project gains a codeBuilds list, merged by id, never deleted):
+   · Ledger → Build it: the team plans and writes a complete, runnable app
+     from a signed-off build, file by file, using the same AI link as chat.
+   · Download zip (inline zip writer, Copy fallback as one text bundle).
+   · Push to GitHub: a NEW repo, every file in one commit (git data API).
+     The token lives in this browser only — never in a backup, export or Sync.
 ──────────────────────────────────────────────────────────────── */
 
 const APP_NAME = "Cali Valley Bots";
@@ -92,7 +100,7 @@ const whoName = id => id === "you" ? "You (operator)" : (byId[id] ? byId[id].nam
 const whoFirst = id => id === "you" ? "You" : (byId[id] ? first(byId[id].name) : id);
 const slug = s => (s || "project").replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "") || "project";
 
-const SOURCE_LABEL = { chat: "Chat", broadcast: "Multi-send", relay: "Relay hand-off", war: "War room take", synthesis: "War room synthesis", signoff: "Sign-off", operator: "Operator" };
+const SOURCE_LABEL = { chat: "Chat", broadcast: "Multi-send", relay: "Relay hand-off", war: "War room take", synthesis: "War room synthesis", signoff: "Sign-off", operator: "Operator", codebuild: "Code build" };
 
 /* ── storage: Claude's window.storage when present, else localStorage ── */
 const hasClaudeStorage = () => { try { return typeof window !== "undefined" && !!window.storage && typeof window.storage.get === "function"; } catch (_) { return false; } };
@@ -182,6 +190,26 @@ HOW YOU WORK HERE:
 ` + RELAY_RULES;
 }
 
+/* v1.3 — Build it prompts. Every worker still carries their full CV. */
+function codePlanPrompt(proj) {
+  return baseIdentity(byId.marcus, proj) + `
+
+CODE BUILD — FILE PLAN. The operator pressed "Build it" on a signed-off build. As architect, plan a complete, runnable app that implements exactly that build. Reply with ONLY one JSON object — no prose, no code fences:
+{"name":"short-repo-name","summary":"one sentence on what the app does","stack":"e.g. plain HTML/CSS/JS PWA","run":"exact commands to run it locally","files":[{"path":"README.md","owner":"elena","purpose":"what this file does"}]}
+Rules:
+- 4 to 18 files. Use the smallest stack that genuinely runs. Prefer plain HTML/CSS/JS with no build step unless the signed-off plan names a framework; if it does, include package.json with real dependency versions and working scripts.
+- Always include README.md (what it is, how to run it, what is not done yet). For a web app meant for phones or installing, include manifest.webmanifest and a service worker.
+- Text files only: no images or binaries (use inline SVG or CSS). No secrets, keys or real personal data — use placeholders and a .env.example where needed.
+- Order the list so files that others depend on come first.
+- owner = the teammate id best placed to write that file. Valid ids: ${ID_LIST}.
+- Paths are relative with forward slashes, no leading slash.`;
+}
+function codeFilePrompt(p, proj) {
+  return baseIdentity(p, proj) + `
+
+CODE BUILD — WRITE ONE FILE. You are writing one file of a complete app your team planned together. Output ONLY the full contents of the requested file, ready to save — no explanation, no markdown fences, no "rest of code here" placeholders. It must work with the other files in the plan: the same file names, paths, element ids, function names and APIs. Where a real value is not known (keys, prices, contact details, figures), leave a clearly marked TODO placeholder rather than inventing one.`;
+}
+
 function parseRelay(text) {
   const m = text.match(/```relay\s*([\s\S]*?)```/i);
   if (!m) return { clean: text.trim(), relay: null };
@@ -211,6 +239,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
    Inside Claude: keyless call, exactly as before. Outside Claude: proxy URL
    if set, else direct to Anthropic with the key from Settings. */
 async function callClaude(system, messages, attempts = 4) {
+  return (await callAI(system, messages, { attempts })).text;
+}
+/* v1.3: same call, but also reports why the reply stopped (max_tokens = cut
+   short) and can ask for a longer reply — used by Build it. */
+async function callAI(system, messages, { attempts = 4, maxTokens } = {}) {
   const outside = !hasClaudeStorage();
   const useProxy = outside && !!AI.proxyUrl;
   const url = useProxy ? AI.proxyUrl : "https://api.anthropic.com/v1/messages";
@@ -220,7 +253,7 @@ async function callClaude(system, messages, attempts = 4) {
     headers["anthropic-version"] = "2023-06-01";
     headers["anthropic-dangerous-direct-browser-access"] = "true";
   }
-  const body = JSON.stringify({ model: (outside && AI.model) || DEFAULT_MODEL, max_tokens: Math.max(256, Number(AI.maxTokens) || DEFAULT_MAX_TOKENS), system, messages });
+  const body = JSON.stringify({ model: (outside && AI.model) || DEFAULT_MODEL, max_tokens: Math.max(256, Number(maxTokens) || Number(AI.maxTokens) || DEFAULT_MAX_TOKENS), system, messages });
   let last = "unknown";
   for (let i = 0; i < attempts; i++) {
     try {
@@ -228,7 +261,7 @@ async function callClaude(system, messages, attempts = 4) {
       if (res.ok) {
         const data = await res.json();
         const txt = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("\n").trim();
-        if (txt) return txt;
+        if (txt) return { text: txt, stop: data.stop_reason || "" };
         last = "empty";
       } else {
         last = String(res.status);
@@ -344,6 +377,11 @@ function normalizeProject(raw, savedAt) {
   p.ledger = raw.ledger || [];
   p.war = normWar(raw.war);
   p.records = Array.isArray(raw.records) ? raw.records.map(r => ({ corrections: [], ...r })) : buildRecords(p, savedAt);
+  /* v1.3: generated code builds. A build that was mid-run when the page closed is shown as stopped (Resume picks it up). */
+  p.codeBuilds = (Array.isArray(raw.codeBuilds) ? raw.codeBuilds : []).filter(b => b && b.id).map(b => ({
+    ...b, files: Array.isArray(b.files) ? b.files.map(f => f.status === "writing" ? { ...f, status: "pending" } : f) : [], repos: Array.isArray(b.repos) ? b.repos : [],
+    status: b.status === "planning" || b.status === "writing" ? "stopped" : (b.status || "stopped"),
+  }));
   return p;
 }
 
@@ -370,7 +408,7 @@ function rootFromAny(o) {
   if (!o || typeof o !== "object") throw new Error("not a backup file");
   if (o.projects) return normalizeRoot(o);
   if (o.project && o.project.id && Array.isArray(o.records)) {
-    const p = normalizeProject({ ...o.project, records: o.records, threads: o.threads, archive: o.archive, feed: o.feed, relayLog: o.relayLog, ledger: o.ledger, war: o.war });
+    const p = normalizeProject({ ...o.project, records: o.records, threads: o.threads, archive: o.archive, feed: o.feed, relayLog: o.relayLog, ledger: o.ledger, war: o.war, codeBuilds: o.codeBuilds });
     return { projects: { [p.id]: p }, projectOrder: [p.id] };
   }
   if (o.threads || o.ledger || o.feed || o.relayLog) { const p = projectFromLegacy(o); return { projects: { gt: p }, projectOrder: ["gt"] }; }
@@ -416,7 +454,21 @@ function mergeProject(a, b) {
     ledger,
     records: records.sort(byTs),
     war: hasWar ? a.war : b.war,
+    codeBuilds: mergeCodeBuilds(a.codeBuilds, b.codeBuilds),
   };
+}
+
+/* v1.3: code builds merge by id; when both sides have one, the newer copy wins
+   and any repo links from either side are kept. Nothing is dropped. */
+function mergeCodeBuilds(a = [], b = []) {
+  const out = [...(a || [])];
+  (b || []).forEach(x => {
+    const i = out.findIndex(y => y.id === x.id);
+    if (i < 0) { out.push(x); return; }
+    const mine = out[i], newer = (x.updatedAt || 0) > (mine.updatedAt || 0) ? x : mine;
+    out[i] = { ...newer, repos: unionBy(mine.repos || [], x.repos || [], r => r.url) };
+  });
+  return out.sort((x, y) => (x.at || 0) - (y.at || 0));
 }
 
 function mergeRoot(local, inc) {
@@ -491,6 +543,228 @@ async function copyText(text) {
   } catch (_) { return false; }
 }
 const kb = s => `${Math.max(1, Math.round((s || "").length / 1024)).toLocaleString()} KB`;
+
+/* ──────────────────────────────────────────────────────────────
+   v1.3 — BUILD IT · DOWNLOAD ZIP · PUSH TO GITHUB
+   Everything is inline (no zip or GitHub library), so this file still
+   imports nothing but react and still pastes straight into Claude.
+────────────────────────────────────────────────────────────── */
+const APP_VERSION = "1.3";
+const GH_TOKEN_KEY = "cali_valley_bots_github_v1";   // this browser only — never in the record, a backup, an export or Sync
+const GH_API = "https://api.github.com";
+const MAX_CODE_FILES = 24;
+
+/* the GitHub token lives in localStorage under its own key, outside the
+   saved record — so backups, exports and Sync can never carry it. If the
+   page can't use localStorage (some sandboxes), it is held for this session only. */
+const GH_MEM = { t: "" };
+const ghToken = {
+  get() { try { return window.localStorage.getItem(GH_TOKEN_KEY) || GH_MEM.t || ""; } catch (_) { return GH_MEM.t || ""; } },
+  set(v) {
+    GH_MEM.t = v || "";
+    try { if (v) window.localStorage.setItem(GH_TOKEN_KEY, v); else window.localStorage.removeItem(GH_TOKEN_KEY); return true; } catch (_) { return false; }
+  },
+};
+const maskToken = t => (t ? `${t.startsWith("github_pat_") ? "github_pat_" : t.slice(0, 4)}…${t.slice(-4)}` : "");
+
+/* safe relative paths only: forward slashes, no "..", no absolute or drive paths, no .git */
+function cleanPath(p) {
+  const s = String(p || "").replace(/\\/g, "/").replace(/^[a-z]:/i, "")
+    .split("/").filter(x => x && x !== "." && x !== "..")
+    .map(x => x.replace(/[^\w.\-@+ ]/g, "_").trim()).filter(Boolean).join("/");
+  if (!s || s === ".git" || s.startsWith(".git/")) return "";
+  return s.slice(0, 180);
+}
+/* GitHub repo names: letters, digits, . _ - */
+function repoSlug(s) {
+  return String(s || "app").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/-{2,}/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 80) || "app";
+}
+/* the model may wrap a file in a code fence even when asked not to */
+function stripFence(t) {
+  const s = String(t || "").replace(/^\uFEFF/, "");
+  const m = s.match(/^\s*```[\w.+-]*[^\n]*\n([\s\S]*?)\n?```\s*$/);
+  return (m ? m[1] : s).replace(/\s+$/, "") + "\n";
+}
+/* first {...} JSON object in a reply */
+function parseJSONReply(t) {
+  const s = String(t || "").replace(/```(?:json)?/gi, "");
+  const a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a < 0 || b <= a) throw new Error("no JSON in the plan");
+  return JSON.parse(s.slice(a, b + 1));
+}
+/* turn the planner's reply into a safe file list: clean paths, no duplicates,
+   README always present, capped */
+function normalizePlan(o) {
+  const seen = new Set(), files = [];
+  (Array.isArray(o && o.files) ? o.files : []).forEach(f => {
+    const path = cleanPath(f && (f.path || f.name));
+    if (!path || seen.has(path.toLowerCase()) || files.length >= MAX_CODE_FILES) return;
+    seen.add(path.toLowerCase());
+    files.push({ path, owner: byId[f.owner] ? f.owner : "alexander", purpose: String((f && f.purpose) || "").slice(0, 400), status: "pending", content: "" });
+  });
+  if (!files.length) throw new Error("the plan listed no files");
+  if (!seen.has("readme.md")) files.unshift({ path: "README.md", owner: "elena", purpose: "What the app is, how to run it, what is not done yet.", status: "pending", content: "" });
+  return { name: repoSlug(o.name || ""), summary: String(o.summary || "").slice(0, 600), stack: String(o.stack || "").slice(0, 200), run: String(o.run || "").slice(0, 600), files };
+}
+/* folders first, then files, alphabetical — for the file tree */
+function fileTree(files) {
+  const root = { dirs: {}, files: [] };
+  files.forEach(f => {
+    const parts = f.path.split("/"); let n = root;
+    parts.slice(0, -1).forEach(d => { n = n.dirs[d] = n.dirs[d] || { dirs: {}, files: [] }; });
+    n.files.push(f);
+  });
+  const rows = [];
+  const walk = (n, depth, prefix) => {
+    Object.keys(n.dirs).sort().forEach(d => { rows.push({ kind: "dir", name: d, depth, key: prefix + d + "/" }); walk(n.dirs[d], depth + 1, prefix + d + "/"); });
+    [...n.files].sort((a, b) => a.path.localeCompare(b.path)).forEach(f => rows.push({ kind: "file", name: f.path.split("/").pop(), depth, key: f.path, file: f }));
+  };
+  walk(root, 0, "");
+  return rows;
+}
+/* every file as one text document — the Copy fallback for the zip */
+function sourceBundle(title, files) {
+  return [`# ${title}`, "", `${files.length} files · generated by ${APP_NAME} v${APP_VERSION}`, "", ...files.flatMap(f => [`===== ${f.path} =====`, f.content || "", ""])].join("\n");
+}
+
+/* ── zip writer: standard PKZIP, UTF-8 names, CRC-32; each file is deflated
+   with the browser's own CompressionStream when that's available and smaller,
+   else stored. Opens in Windows, macOS, unzip and every zip tool. ── */
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+async function deflateRaw(bytes) {
+  if (typeof CompressionStream === "undefined") return null;
+  try { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer()); }
+  catch (_) { return null; }
+}
+async function makeZip(files, { root = "", when = new Date(), compress = true } = {}) {
+  const enc = new TextEncoder();
+  const time = (when.getHours() << 11) | (when.getMinutes() << 5) | Math.floor(when.getSeconds() / 2);
+  const date = ((Math.max(1980, when.getFullYear()) - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
+  const parts = [], central = [];
+  let offset = 0;
+  const pre = root ? root.replace(/\/+$/, "") + "/" : "";
+  for (const f of files) {
+    const name = enc.encode(pre + f.path);
+    const data = typeof f.content === "string" ? enc.encode(f.content) : f.content;
+    const crc = crc32(data);
+    let method = 0, body = data;
+    if (compress && data.length > 64) { const z = await deflateRaw(data); if (z && z.length < data.length) { method = 8; body = z; } }
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, method, true);
+    lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, body.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), name, body);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 0x0314, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, method, true);
+    ch.setUint16(12, time, true); ch.setUint16(14, date, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, body.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
+    ch.setUint32(38, (0o100644 << 16) >>> 0, true); ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + body.length;
+  }
+  const cdSize = central.reduce((s, a) => s + a.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  const all = [...parts, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(all.reduce((s, a) => s + a.length, 0));
+  let o = 0; all.forEach(a => { out.set(a, o); o += a.length; });
+  return out;
+}
+
+/* ── Push to GitHub: makes a NEW repo and commits every file in one commit
+   through the git data API (blobs → tree → commit → ref).
+   · A name that already exists is skipped, never written to. If GitHub says
+     the name was taken in the meantime (422), the next free name is tried.
+   · The repo is created with GitHub's starter commit (the git data API can't
+     write to an empty repo); our commit replaces its tree entirely, so the
+     repo holds exactly the generated files. The branch moves forward with
+     force:false — nothing is ever force-pushed.
+   · fetchImpl is injectable so the whole flow is tested with a mocked GitHub. ── */
+class GitHubError extends Error { constructor(code, message, extra) { super(message); this.code = code; Object.assign(this, extra || {}); } }
+function ghFail(step, r) {
+  const msg = r && r.data && r.data.message ? ` GitHub said: "${r.data.message}".` : "";
+  if (r.status === 401) return new GitHubError("401", `GitHub rejected the token (401) while ${step}. It may be mistyped, expired or revoked — make a new one and paste it in Settings.`);
+  if (r.status === 403) return new GitHubError("403", `GitHub refused (403) while ${step}.${msg} The token needs Contents: read and write and Administration: read and write, with Repository access set to All repositories.`);
+  if (r.status === 404) return new GitHubError("404", `GitHub answered "not found" (404) while ${step}.${msg} Usually the token can't see the repo — check its Repository access is All repositories.`);
+  return new GitHubError(String(r.status), `GitHub error ${r.status} while ${step}.${msg}`);
+}
+async function pushFilesToGitHub({ token, baseName, description = "", isPrivate = true, files, message, fetchImpl, onStep = () => {}, waitMs = 900 }) {
+  const doFetch = fetchImpl || ((...a) => fetch(...a));
+  if (!token) throw new GitHubError("no-token", "Add a GitHub token in Settings first.");
+  const list = (files || []).filter(f => f && f.path && typeof f.content === "string");
+  if (!list.length) throw new GitHubError("no-files", "There are no finished files to push yet.");
+  const call = async (method, path, body) => {
+    let res;
+    try {
+      res = await doFetch(GH_API + path, {
+        method,
+        headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28", ...(body ? { "Content-Type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (_) { throw new GitHubError("network", "Couldn't reach GitHub — the network dropped or this page blocks calls to api.github.com (Claude's preview does). Use the live site, or Download zip instead."); }
+    let data = null; try { data = await res.json(); } catch (_) {}
+    return { status: res.status, ok: res.ok, data };
+  };
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+
+  onStep("Checking your GitHub token…");
+  const me = await call("GET", "/user");
+  if (!me.ok || !me.data || !me.data.login) throw ghFail("checking the token", me);
+  const owner = me.data.login;
+
+  const base = repoSlug(baseName);
+  let repo = null;
+  for (let i = 0; i < 30 && !repo; i++) {
+    const name = i === 0 ? base : `${base.slice(0, 74)}-${i + 1}`;
+    onStep(`Checking ${owner}/${name} is free…`);
+    const ex = await call("GET", `/repos/${owner}/${name}`);
+    if (ex.status === 200) continue;                     // exists — skipped, never touched
+    if (ex.status !== 404) throw ghFail(`checking whether ${owner}/${name} exists`, ex);
+    onStep(`Creating ${owner}/${name} (${isPrivate ? "private" : "public"})…`);
+    const cr = await call("POST", "/user/repos", { name, description: String(description).slice(0, 350), private: !!isPrivate, auto_init: true, has_wiki: false });
+    if (cr.status === 201 && cr.data && cr.data.full_name) { repo = cr.data; break; }
+    if (cr.status === 422) continue;                     // name taken in the meantime (or a private repo the token can't see) — try the next
+    throw ghFail("creating the repo", cr);
+  }
+  if (!repo) throw new GitHubError("name", `Couldn't find a free repo name starting "${base}". Rename the project and try again.`);
+  const full = repo.full_name, branch = repo.default_branch || "main";
+  const made = { url: repo.html_url, fullName: full };
+
+  onStep("Waiting for GitHub to finish setting up the repo…");
+  let parent = null;
+  for (let i = 0; i < 8 && !parent; i++) {
+    const r = await call("GET", `/repos/${full}/git/ref/heads/${branch}`);
+    if (r.ok && r.data && r.data.object && r.data.object.sha) parent = r.data.object.sha;
+    else await pause(waitMs * (i + 1));
+  }
+  if (!parent) throw new GitHubError("init", `The repo ${full} was made but GitHub hadn't finished setting it up, so no files went in. Download zip instead, or press Push to GitHub again — it makes a fresh repo and never writes to this one.`, made);
+
+  const tree = [];
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i];
+    onStep(`Uploading ${i + 1} of ${list.length}: ${f.path}`);
+    let b = null;
+    for (let t = 0; t < 4; t++) {
+      b = await call("POST", `/repos/${full}/git/blobs`, { content: f.content, encoding: "utf-8" });
+      if (b.status === 201) break;
+      if (![404, 409, 500, 502, 503].includes(b.status)) break;
+      await pause(waitMs * (t + 1));
+    }
+    if (!b || b.status !== 201 || !b.data || !b.data.sha) throw Object.assign(ghFail(`uploading ${f.path}`, b), made);
+    tree.push({ path: f.path, mode: "100644", type: "blob", sha: b.data.sha });
+  }
+  onStep("Writing the commit…");
+  const tr = await call("POST", `/repos/${full}/git/trees`, { tree });   // no base_tree: the repo holds exactly these files
+  if (tr.status !== 201 || !tr.data || !tr.data.sha) throw Object.assign(ghFail("building the file tree", tr), made);
+  const cm = await call("POST", `/repos/${full}/git/commits`, { message: message || `Initial build from ${APP_NAME}`, tree: tr.data.sha, parents: [parent] });
+  if (cm.status !== 201 || !cm.data || !cm.data.sha) throw Object.assign(ghFail("writing the commit", cm), made);
+  const rf = await call("PATCH", `/repos/${full}/git/refs/heads/${branch}`, { sha: cm.data.sha, force: false });
+  if (!rf.ok) throw Object.assign(ghFail("moving the branch to the new commit", rf), made);
+  onStep("Done.");
+  return { url: repo.html_url, fullName: full, private: !!repo.private, branch, commitSha: cm.data.sha, files: list.length };
+}
 
 const currentText = r => (r.corrections && r.corrections.length ? r.corrections[r.corrections.length - 1].text : r.text) || "";
 const ledgerDecision = e => (e.corrections && e.corrections.length ? e.corrections[e.corrections.length - 1].decision : e.decision) || "";
@@ -638,6 +912,7 @@ function Hero({ onEnter, projectName, recordCount }) {
           <span>Working on <b>{projectName}</b></span>
           {recordCount > 0 && <><span className="dotsep" /><span><b>{recordCount}</b> record{recordCount === 1 ? "" : "s"} kept</span></>}
           <span className="dotsep" /><span>Nothing is ever deleted</span>
+          <span className="dotsep" /><span>v{APP_VERSION}</span>
         </div>
         <div className="hero-roster">
           {EMPLOYEES.map((e, i) => (
@@ -700,6 +975,17 @@ export default function App() {
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [palette, setPalette] = useState(null);   // { q, i } while open
   const paletteRef = useRef(null);
+  // v1.3: Build it / zip / GitHub (view state only — the GitHub token is never in the saved record)
+  const [codeView, setCodeView] = useState(null);       // { pid, id, sel } while the code view is open
+  const [codeRunning, setCodeRunning] = useState(null); // build id while the team is writing it
+  const [codeStep, setCodeStep] = useState("");
+  const codeRunningRef = useRef(null);
+  const codeStopRef = useRef(false);
+  const [ghSaved, setGhSaved] = useState(() => ghToken.get());
+  const [ghDraft, setGhDraft] = useState("");
+  const [ghPrivate, setGhPrivate] = useState(true);
+  const [ghBusy, setGhBusy] = useState(false);
+  const [ghStep, setGhStep] = useState("");
 
   const scrollRef = useRef(null);
   const fileRef = useRef(null);
@@ -853,7 +1139,7 @@ export default function App() {
   const pendingHandoffs = feed.filter(f => f.relay && !f.relay.done).length;
   const isBusy = id => busy.has(id);
   const anyBusy = busy.size > 0;
-  const locked = anyBusy || warRunning;
+  const locked = anyBusy || warRunning || !!codeRunning;
   const setBusyOn = (id, on) => setBusy(prev => { const n = new Set(prev); on ? n.add(id) : n.delete(id); return n; });
   const inClaude = hasClaudeStorage();
   const hasData = Object.values(data.projects).some(p => p.records.length > 0);
@@ -992,6 +1278,7 @@ export default function App() {
   function switchProject(id) {
     if (locked || !data.projects[id]) return;
     commit(d => ({ ...d, activeProjectId: id }));
+    setCodeView(null);
     setMultiMode(false);
     setDataNote(`Switched to project "${data.projects[id].name}". The whole team now works on this app.`);
   }
@@ -1190,6 +1477,181 @@ export default function App() {
     setDataNote("Correction filed — the original is kept underneath it.");
   }
 
+  /* ── v1.3 BUILD IT: the team turns a signed-off build into a complete,
+     runnable app. Marcus plans the files, then each file's owner writes it,
+     one at a time, with the earlier files as context. Every step is saved to
+     the project record as it lands, so closing the page loses nothing —
+     Resume carries on from the first unfinished file. ── */
+  const updBuild = (bpid, id, fn) => updProj(bpid, p => ({ ...p, codeBuilds: (p.codeBuilds || []).map(b => b.id === id ? { ...fn(b), updatedAt: Date.now() } : b) }));
+  const updFile = (bpid, id, path, patch) => updBuild(bpid, id, b => ({ ...b, files: b.files.map(f => f.path === path ? { ...f, ...patch } : f) }));
+  const getBuild = (bpid, id) => { const p = dataRef.current.projects[bpid]; return p ? (p.codeBuilds || []).find(b => b.id === id) : null; };
+  const aiMissing = () => !hasClaudeStorage() && !AI.apiKey && !AI.proxyUrl;
+  const openSettingsAct = { label: "Open Settings", run: () => { setCodeView(null); setSettingsDraft(AI); setView("settings"); } };
+  function noAiNote() {
+    setDataNote("Build it needs an AI link, and this browser doesn't have one. Fix: open Settings → AI link, paste a proxy URL or an Anthropic API key, press Save settings, then press Build it again. (Inside Claude no key is needed.)", [openSettingsAct]);
+  }
+  const fileTokens = () => Math.min(16000, Math.max(8000, Number(AI.maxTokens) || DEFAULT_MAX_TOKENS));
+
+  function startCodeBuild(e) {
+    if (locked) { setDataNote("Wait for the team to finish what they're doing, then press Build it."); return; }
+    if (aiMissing()) { noAiNote(); return; }
+    const b = { id: uid("cb"), ledgerId: e.id, ledgerN: e.n, title: e.title, at: Date.now(), updatedAt: Date.now(), status: "planning", planner: "marcus", plan: null, files: [], repos: [], error: "" };
+    updProj(pid, p => ({ ...p, codeBuilds: [...(p.codeBuilds || []), b] }));
+    setCodeView({ pid, id: b.id, sel: null });
+    runCodeBuild(pid, b.id);
+  }
+  function stopCodeBuild() { codeStopRef.current = true; setCodeStep("Stopping after this file…"); }
+
+  function fileBrief(b, f, planDoc) {
+    const listing = b.files.map(x => `- ${x.path} (${x.owner}) — ${x.purpose}`).join("\n");
+    let budget = 30000; const ctx = [];
+    for (const x of b.files) {
+      if (x.path === f.path || !x.content) continue;
+      const c = x.content.length > 7000 ? x.content.slice(0, 7000) + "\n…(cut here for context)" : x.content;
+      if (c.length > budget) break;
+      budget -= c.length; ctx.push(`----- ${x.path} -----\n${c}`);
+    }
+    const pl = b.plan || {};
+    return `[Build it] Write one file of the app your team planned.\n\nAPP: ${pl.name || ""} — ${pl.summary || ""}\nSTACK: ${pl.stack || ""}\nRUN: ${pl.run || ""}\n\nTHE SIGNED-OFF BUILD:\n${planDoc}\n\nEVERY FILE IN THIS APP:\n${listing}\n\n` +
+      (ctx.length ? `FILES ALREADY WRITTEN (match their names, ids and APIs):\n${ctx.join("\n\n")}\n\n` : "") +
+      `NOW WRITE: ${f.path}\nPURPOSE: ${f.purpose}\nOutput only this file's full contents.`;
+  }
+
+  async function runCodeBuild(bpid, id) {
+    if (codeRunningRef.current) return;
+    if (aiMissing()) { noAiNote(); return; }
+    const proj = dataRef.current.projects[bpid];
+    let b = getBuild(bpid, id);
+    if (!proj || !b) return;
+    codeRunningRef.current = id; setCodeRunning(id); codeStopRef.current = false;
+    const e = (proj.ledger || []).find(x => x.id === b.ledgerId);
+    const planDoc = e ? buildMarkdown(e) : `Build #${b.ledgerN}: ${b.title}`;
+    try {
+      if (!b.files.length) {
+        updBuild(bpid, id, x => ({ ...x, status: "planning", error: "" }));
+        setCodeStep(`${first(byId.marcus.name)} is planning the files…`);
+        const others = (proj.ledger || []).filter(x => x.id !== b.ledgerId).slice(-12).map(x => `- #${x.n} ${x.title}${ledgerDecision(x) ? ` — ${ledgerDecision(x)}` : ""}`).join("\n");
+        const msg = `[Build it] Plan the code for this signed-off build.\n\n${planDoc}\n\n` + (others ? `OTHER SIGNED-OFF DECISIONS ON THIS PROJECT (stay consistent with them):\n${others}\n\n` : "") + "Reply with the JSON plan only.";
+        let plan = null, why = "";
+        for (let t = 0; t < 2 && !plan; t++) {
+          const r = await callAI(codePlanPrompt(proj), [{ role: "user", content: msg }], { maxTokens: 4000 });
+          try { plan = normalizePlan(parseJSONReply(r.text)); } catch (pe) { why = pe.message || "unreadable"; }
+        }
+        if (!plan) throw new Error("plan:" + why);
+        const { files, ...meta } = plan;
+        updBuild(bpid, id, x => ({ ...x, plan: meta, files, status: "writing" }));
+        b = getBuild(bpid, id);
+      }
+      updBuild(bpid, id, x => ({ ...x, status: "writing", error: "" }));
+      const total = b.files.length;
+      let fails = 0;
+      for (let i = 0; i < total; i++) {
+        if (codeStopRef.current) break;
+        const cur = getBuild(bpid, id), f = cur.files[i];
+        if (f.status === "done") continue;
+        const who = byId[f.owner] || byId.alexander;
+        setCodeStep(`Writing ${i + 1} of ${total} · ${f.path} — ${first(who.name)}`);
+        updFile(bpid, id, f.path, { status: "writing", error: "" });
+        setCodeView(v => v && v.id === id ? { ...v, sel: f.path } : v);
+        try {
+          const r = await callAI(codeFilePrompt(who, proj), [{ role: "user", content: fileBrief(cur, f, planDoc) }], { maxTokens: fileTokens() });
+          const cut = r.stop === "max_tokens";
+          updFile(bpid, id, f.path, { status: cut ? "truncated" : "done", content: stripFence(r.text), at: Date.now(), error: cut ? "This file hit the reply-length limit and may be cut short. Press Resume to have it written again, or raise Max reply length in Settings." : "" });
+          fails = 0;
+        } catch (err) {
+          const code = String(err.message || "network");
+          updFile(bpid, id, f.path, { status: "failed", error: errorLine(code) });
+          if (["400", "401", "403"].includes(code) || ++fails >= 3) throw err;
+        }
+      }
+      const fin = getBuild(bpid, id);
+      const done = fin.files.filter(f => f.status === "done").length, n = fin.files.length;
+      const status = done === n ? "done" : codeStopRef.current ? "stopped" : "partial";
+      updBuild(bpid, id, x => ({ ...x, status }));
+      addRecord(bpid, { empId: fin.planner || "marcus", source: "codebuild", text: `Code build for #${fin.ledgerN} "${fin.title}": ${done} of ${n} files written${fin.plan && fin.plan.stack ? ` (${fin.plan.stack})` : ""}.${fin.plan && fin.plan.summary ? " " + fin.plan.summary : ""}`, buildId: id });
+      setDataNote(status === "done" ? `Build #${fin.ledgerN} is written — ${n} files. Open its code to download a zip or push it to GitHub.`
+        : status === "stopped" ? `Stopped after ${done} of ${n} files. Press Resume in the code view to write the rest.`
+        : `${done} of ${n} files written; ${n - done} need another go — press Resume in the code view.`,
+        codeView ? null : [{ label: "Open code", run: () => setCodeView({ pid: bpid, id, sel: null }) }]);
+    } catch (err) {
+      const code = String(err.message || "network");
+      const line = code.startsWith("plan:") ? `The file plan came back unreadable (${code.slice(5)}). Press Resume to ask again.` : errorLine(code);
+      updBuild(bpid, id, x => ({ ...x, status: "failed", error: line }));
+      setDataNote(`Build it stopped: ${line}`, aiMissing() || ["401", "403"].includes(code) ? [openSettingsAct] : null);
+    } finally {
+      codeRunningRef.current = null; setCodeRunning(null); setCodeStep("");
+    }
+  }
+
+  /* ── v1.3 Download zip — same pattern as every other export: "Download
+     started", never "downloaded", with Copy instead (every file as one text). ── */
+  const codeName = b => repoSlug((b.plan && b.plan.name) || `${P.name}-build-${b.ledgerN}`);
+  const bundleDoc = b => {
+    const files = b.files.filter(f => f.content);
+    return { name: `${codeName(b)}_source.txt`, content: sourceBundle(`${P.name} — build #${b.ledgerN}: ${b.title}`, files), type: "text/plain", label: `Build #${b.ledgerN} source (${files.length} files)`, what: `${files.length} files as one text file` };
+  };
+  async function downloadZip(b) {
+    const files = b.files.filter(f => f.content);
+    if (!files.length) { setDataNote("No files written yet — nothing to zip."); return; }
+    const name = `${codeName(b)}.zip`;
+    const again = { label: "Copy instead", run: () => copyDoc(() => bundleDoc(b)) };
+    let bytes;
+    try { bytes = await makeZip(files, { root: codeName(b) }); }
+    catch (_) { setDataNote("This browser couldn't make the zip. Copy the files instead — nothing was lost.", [again]); return; }
+    try { download(name, bytes, "application/zip"); }
+    catch (_) { setDataNote(`This browser blocked the download of ${name}. Copy it instead — nothing was lost.`, [again]); return; }
+    const rough = b.files.length - b.files.filter(f => f.status === "done").length;
+    setDataNote(`Download started — ${name} (${files.length} files, ${Math.max(1, Math.round(bytes.length / 1024)).toLocaleString()} KB).${rough ? ` ${rough} file${rough === 1 ? " is" : "s are"} unfinished or cut short — marked in the code view.` : ""} If no file appeared, copy it instead.`, [again]);
+  }
+  function copyFile(f) { copyDoc(() => ({ name: f.path.split("/").pop(), content: f.content, type: "text/plain", label: f.path, what: f.path })); }
+
+  /* ── v1.3 Push to GitHub — a new repo, one commit, never an existing repo ── */
+  async function pushBuild(bpid, b) {
+    const token = ghToken.get();
+    if (!token) { setDataNote("Push to GitHub needs a GitHub token. Open Settings → GitHub, paste a fine-grained token and press Save token.", [openSettingsAct]); return; }
+    if (ghBusy || codeRunning) return;
+    const files = b.files.filter(f => f.content).map(f => ({ path: f.path, content: f.content }));
+    const proj = dataRef.current.projects[bpid];
+    setGhBusy(true); setGhStep("Starting…");
+    try {
+      const res = await pushFilesToGitHub({
+        token, isPrivate: ghPrivate, files, onStep: setGhStep,
+        baseName: codeName(b),
+        description: `${proj ? proj.name : P.name} — build #${b.ledgerN}: ${b.title} (made with ${APP_NAME})`,
+        message: `Build #${b.ledgerN}: ${b.title}\n\nGenerated by ${APP_NAME} v${APP_VERSION} from the signed-off plan.`,
+      });
+      const entry = { url: res.url, fullName: res.fullName, private: res.private, at: Date.now(), files: res.files, commit: res.commitSha };
+      updBuild(bpid, b.id, x => ({ ...x, repos: [...(x.repos || []), entry], pushError: "" }));
+      addRecord(bpid, { empId: "you", source: "codebuild", text: `Pushed build #${b.ledgerN} "${b.title}" to GitHub: ${res.url} (${res.private ? "private" : "public"}, ${res.files} files, one commit).`, buildId: b.id });
+      setDataNote(`Pushed to GitHub — new ${res.private ? "private" : "public"} repo ${res.fullName} with ${res.files} files in one commit.`, [{ label: "Open repo", run: () => window.open(res.url, "_blank", "noopener,noreferrer") }]);
+    } catch (err) {
+      const msg = String(err.message || "unknown error");
+      updBuild(bpid, b.id, x => ({ ...x, pushError: msg }));
+      setDataNote(`Push to GitHub failed: ${msg}${err.url ? ` An empty repo was left at ${err.url} — nothing was overwritten.` : " Nothing was created or changed on GitHub."}`.replace("failed: Couldn't", "failed — couldn't"),
+        ["401", "403", "404", "no-token"].includes(err.code) ? [openSettingsAct] : null);
+    } finally { setGhBusy(false); setGhStep(""); }
+  }
+
+  /* GitHub token: this browser's localStorage only, under its own key */
+  function saveGhToken() {
+    const v = ghDraft.trim(); if (!v) return;
+    const ok = ghToken.set(v);
+    setGhSaved(v); setGhDraft("");
+    setDataNote(ok ? "GitHub token saved in this browser only. It is never synced, exported or put in a backup." : "This page can't use browser storage, so the GitHub token is kept for this session only — paste it again next time.");
+  }
+  function forgetGhToken() { ghToken.set(""); setGhSaved(""); setDataNote("GitHub token removed from this browser."); }
+  async function testGhToken() {
+    const t = ghToken.get(); if (!t) return;
+    setGhBusy(true);
+    try {
+      const r = await fetch(GH_API + "/user", { headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${t}`, "X-GitHub-Api-Version": "2022-11-28" } });
+      const d = await r.json().catch(() => null);
+      setDataNote(r.ok && d && d.login ? `GitHub token works — connected as @${d.login}. (This only checks sign-in; repo permissions are checked when you push.)` : r.status === 401 ? "GitHub rejected this token (401) — it may be mistyped, expired or revoked." : `GitHub answered ${r.status} — check the token.`);
+    } catch (_) { setDataNote("Couldn't reach GitHub from this page (network, or the page blocks api.github.com)."); }
+    setGhBusy(false);
+  }
+
+
   /* ── exports ── */
   const esc = t => (t || "").replace(/\|/g, "\\|").replace(/\n/g, " ");
   const gateStr = g => `${g && g.levi ? "Crypto ✓ (Levi)" : "Crypto —"} · ${g && g.jonas ? "QA ✓ (Jonas)" : "QA —"}`;
@@ -1289,7 +1751,7 @@ export default function App() {
 
   function recordsJsonDoc() {
     const { id, name, brief, createdAt, briefHistory } = P;
-    const payload = { app: APP_NAME, kind: "project-record", version: 1, exportedAt: new Date().toISOString(), project: { id, name, brief, createdAt, briefHistory }, employees: EMPLOYEES.map(({ id, name, title, pod, owns }) => ({ id, name, title, pod, owns })), records: P.records, ledger: P.ledger, relayLog: P.relayLog, threads: P.threads, archive: P.archive, feed: P.feed, war: P.war };
+    const payload = { app: APP_NAME, kind: "project-record", version: 1, exportedAt: new Date().toISOString(), project: { id, name, brief, createdAt, briefHistory }, employees: EMPLOYEES.map(({ id, name, title, pod, owns }) => ({ id, name, title, pod, owns })), records: P.records, ledger: P.ledger, relayLog: P.relayLog, threads: P.threads, archive: P.archive, feed: P.feed, war: P.war, codeBuilds: P.codeBuilds || [] };
     return { name: `${slug(P.name)}_worker_record_${day(Date.now())}.json`, content: JSON.stringify(payload, null, 2), type: "application/json", label: `Project record (${P.records.length} entries, JSON)`, what: `project record, ${P.records.length} entries as JSON`, after: "Restore can load it on any device." };
   }
   function exportRecordsJSON() { saveDoc(recordsJsonDoc); }
@@ -1779,6 +2241,14 @@ export default function App() {
                       <div className="ic-foot">
                         <button className="ic-btn build" onClick={() => copyBuild(e)} title="Copy this build as Markdown">Copy build</button>
                         <button className="ic-btn build" onClick={() => downloadBuild(e)} title="Download this build as a .md file">Download</button>
+                        {(() => {
+                          const bs = (P.codeBuilds || []).filter(x => x.ledgerId === e.id), lb = bs[bs.length - 1];
+                          const wrote = lb ? lb.files.filter(f => f.status === "done").length : 0;
+                          return (<>
+                            <button className="ic-btn build code" onClick={() => startCodeBuild(e)} disabled={locked} title="Have the team write this build as a complete, runnable app">{bs.length ? "Build again" : "Build it"}</button>
+                            {lb && <button className="ic-btn build" onClick={() => setCodeView({ pid, id: lb.id, sel: null })} title="See the files, download a zip or push to GitHub">{codeRunning === lb.id ? `Building… ${wrote}/${lb.files.length || "?"}` : `Code · ${wrote} file${wrote === 1 ? "" : "s"}${bs.length > 1 ? ` · v${bs.length}` : ""}`}</button>}
+                          </>);
+                        })()}
                         <button className="ic-btn ghost" onClick={() => { setActiveId(e.empId); setView("chat"); setMultiMode(false); }}>Open {o ? first(o.name) : "thread"}</button>
                         <button className="ic-btn ghost" onClick={() => setCorrecting({ kind: "ledger", pid, id: e.id, text: ledgerDecision(e), notes: ledgerNotes(e), note: "", original: e.decision })}>Correct</button>
                       </div>
@@ -1866,7 +2336,7 @@ export default function App() {
                 <div className="head-name">Settings</div>
                 <div className="head-role">{inClaude ? "Running inside Claude" : "Running in a browser outside Claude"}</div>
               </div>
-              <div className="head-owns"><span>Storage</span>{inClaude ? "Claude storage (window.storage)" : "This browser (localStorage)"} · key {STORE_KEY}</div>
+              <div className="head-owns"><span>Storage</span>{inClaude ? "Claude storage (window.storage)" : "This browser (localStorage)"} · key {STORE_KEY} · {APP_NAME} v{APP_VERSION}</div>
             </header>
             <div className="scroll" ref={scrollRef}>
               <div className="set-card">
@@ -1884,6 +2354,26 @@ export default function App() {
                 </div>
                 <div className="set-row"><button className="mf go" onClick={saveSettings}>Save settings</button></div>
               </div>
+
+              <div className="set-card" style={{ "--a": "#9B8CE0" }}>
+                <div className="set-h">GitHub <em>for Push to GitHub · optional</em></div>
+                <p className="set-p">Push to GitHub puts a generated build into a brand-new repo on your account, with every file in one commit. It never writes to a repo that already exists. It needs a GitHub fine-grained personal access token, kept in this browser's local storage only — never synced, exported or put in a backup.</p>
+                <ol className="set-steps">
+                  <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">github.com/settings/personal-access-tokens/new</a> and give the token a name and an expiry.</li>
+                  <li>Repository access: <b>All repositories</b>. (With "Only select repositories" the token can't reach a repo that doesn't exist yet, so creating one fails.)</li>
+                  <li>Repository permissions: <b>Administration — Read and write</b> (creates the repo) and <b>Contents — Read and write</b> (commits the files). Metadata — Read is added for you.</li>
+                  <li>Generate the token, copy it, paste it below and press <b>Save token</b>.</li>
+                </ol>
+                <label className="fld"><span>GitHub token {ghSaved ? <em>saved · {maskToken(ghSaved)}</em> : <em>none saved</em>}</span>
+                  <input type="password" autoComplete="off" spellCheck={false} value={ghDraft} placeholder={ghSaved ? "Paste a new token to replace the saved one" : "github_pat_…"} onChange={e => setGhDraft(e.target.value)} /></label>
+                <div className="set-row">
+                  <button className="mf go" onClick={saveGhToken} disabled={!ghDraft.trim()}>Save token</button>
+                  <button className="mf ghost" onClick={testGhToken} disabled={!ghSaved || ghBusy}>Test token</button>
+                  <button className="mf ghost" onClick={forgetGhToken} disabled={!ghSaved}>Forget token</button>
+                  <span className="set-meta">{ghSaved ? "Stored in this browser only" : "Not set"}</span>
+                </div>
+              </div>
+
 
               <div className="set-card">
                 <div className="set-h">Sync between devices <em>optional</em></div>
@@ -1970,6 +2460,92 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {/* ── v1.3 CODE VIEW: progress file by file, file tree, preview, zip, GitHub ── */}
+        {codeView && (() => {
+          const cp = data.projects[codeView.pid];
+          const b = cp && (cp.codeBuilds || []).find(x => x.id === codeView.id);
+          if (!b) return null;
+          const siblings = (cp.codeBuilds || []).filter(x => x.ledgerId === b.ledgerId);
+          const le = (cp.ledger || []).find(x => x.id === b.ledgerId);
+          const running = codeRunning === b.id;
+          const n = b.files.length;
+          const doneN = b.files.filter(f => f.status === "done").length;
+          const settled = b.files.filter(f => ["done", "truncated", "failed"].includes(f.status)).length;
+          const pct = running && !n ? 6 : n ? Math.round(100 * settled / n) : 0;
+          const sel = b.files.find(f => f.path === codeView.sel) || b.files[0];
+          const owner = sel && byId[sel.owner];
+          const rows = fileTree(b.files);
+          const hasContent = b.files.some(f => f.content);
+          const FILE_STATUS = { pending: "waiting", writing: "writing…", done: "done", truncated: "cut short", failed: "failed" };
+          const statusLine = running ? (codeStep || "Working…")
+            : b.status === "done" ? `All ${n} files written.`
+            : b.status === "failed" ? (b.error || "Stopped by an error.")
+            : b.status === "stopped" ? `Stopped — ${doneN} of ${n} files written. Resume carries on from the first unfinished file.`
+            : b.status === "partial" ? `${doneN} of ${n} files written. Resume to write the rest.`
+            : "Ready.";
+          return (
+            <div className="modal-wrap" onClick={ev => { if (ev.target.classList.contains("modal-wrap")) setCodeView(null); }}>
+              <div className="modal code-modal" style={{ "--a": "#7FD6A8" }} role="dialog" aria-modal="true" aria-label="Code build">
+                <div className="modal-h">
+                  <div>
+                    <div className="modal-title">Build #{b.ledgerN} · {b.title}</div>
+                    <div className="modal-sub">{b.plan ? `${b.plan.stack || "App"} · ${n} files` : "Planning the files"}{siblings.length > 1 ? ` · version ${siblings.indexOf(b) + 1} of ${siblings.length}` : ""} · {stamp(b.at)}</div>
+                  </div>
+                  <button className="modal-x" onClick={() => setCodeView(null)} aria-label="Close">×</button>
+                </div>
+                <div className="cb-status">
+                  <div className="cb-line"><span className={"cb-dot " + (running ? "writing" : b.status)} />{statusLine}</div>
+                  <div className="cb-bar"><i style={{ width: pct + "%" }} /></div>
+                </div>
+                {b.plan && (b.plan.summary || b.plan.run) && <div className="cb-sum">{b.plan.summary}{b.plan.run ? <><br /><b>Run it:</b> <code>{b.plan.run}</code></> : null}</div>}
+                {siblings.length > 1 && (
+                  <div className="cb-vers">{siblings.map((s, i) => <button key={s.id} className={"filter green" + (s.id === b.id ? " on" : "")} onClick={() => setCodeView({ pid: codeView.pid, id: s.id, sel: null })}>v{i + 1} · {stamp(s.at)}</button>)}</div>
+                )}
+                <div className="cb-body">
+                  <div className="cb-tree" aria-label="Files">
+                    {rows.length === 0 && <div className="cb-empty">{running ? `${first(byId.marcus.name)} is planning the file list…` : "No files yet."}</div>}
+                    {rows.map(r => r.kind === "dir"
+                      ? <div key={"d:" + r.key} className="cb-dir" style={{ paddingLeft: 10 + r.depth * 14 }}>{r.name}/</div>
+                      : <button key={r.key} className={"cb-file" + (sel && sel.path === r.file.path ? " on" : "")} style={{ paddingLeft: 10 + r.depth * 14 }} onClick={() => setCodeView(v => ({ ...v, sel: r.file.path }))} title={`${r.file.path} — ${FILE_STATUS[r.file.status] || r.file.status}`}>
+                          <span className={"cb-dot " + r.file.status} /><span className="cb-fname">{r.name}</span>
+                        </button>)}
+                  </div>
+                  <div className="cb-prev">
+                    {sel ? (<>
+                      <div className="cb-ph">
+                        <span className="cb-path">{sel.path}</span>
+                        {owner && <span className="cb-own"><Avatar emp={owner} size={18} /> {first(owner.name)}</span>}
+                        <span className={"gate-pill" + (sel.status === "done" ? " ok" : sel.status === "truncated" || sel.status === "failed" ? " fix" : "")}>{FILE_STATUS[sel.status] || sel.status}</span>
+                        {sel.content && <button className="ic-btn ghost" onClick={() => copyFile(sel)}>Copy file</button>}
+                      </div>
+                      {sel.purpose && <div className="cb-purpose">{sel.purpose}</div>}
+                      {sel.error && <div className="cb-err">{sel.error}</div>}
+                      <pre className="cb-code">{sel.content || (sel.status === "writing" ? "Writing…" : "Not written yet.")}</pre>
+                    </>) : <div className="cb-empty">The file list appears here as soon as the plan is ready.</div>}
+                  </div>
+                </div>
+                {(b.repos || []).length > 0 && (
+                  <div className="cb-repos"><span>On GitHub:</span>{b.repos.map(r => <a key={r.url} href={r.url} target="_blank" rel="noopener noreferrer">{r.fullName}{r.private ? " (private)" : " (public)"}</a>)}</div>
+                )}
+                {ghBusy && ghStep && <div className="cb-gh">{ghStep}</div>}
+                {!ghBusy && b.pushError && <div className="cb-err cb-pusherr">Last push failed: {b.pushError}</div>}
+                {dataNote && <div className="cb-note" role="status"><span>{dataNote}</span>{noteActs && noteActs.map(a => <button key={a.label} className="note-act" onClick={a.run}>{a.label}</button>)}</div>}
+                <div className="modal-foot cb-foot">
+                  {running
+                    ? <button className="mf ghost" onClick={stopCodeBuild}>Stop after this file</button>
+                    : b.status !== "done" && <button className="mf ghost" onClick={() => runCodeBuild(codeView.pid, b.id)} disabled={locked}>Resume</button>}
+                  {!running && le && codeView.pid === pid && <button className="mf ghost" onClick={() => startCodeBuild(le)} disabled={locked} title="Write a fresh version — this one is kept">Build again</button>}
+                  <span className="cb-spacer" />
+                  <span className="xgrp"><button className="mf ghost" onClick={() => downloadZip(b)} disabled={!hasContent}>Download zip</button><button className="mf ghost cp" onClick={() => copyDoc(() => bundleDoc(b))} disabled={!hasContent} aria-label="Copy every file as text" title="Copy every file as one text document"><Icon name="copy" size={13} /></button></span>
+                  <label className="cb-priv" title="Private repos are only visible to you"><input type="checkbox" checked={ghPrivate} onChange={ev => setGhPrivate(ev.target.checked)} /> Private repo</label>
+                  <button className="mf go" onClick={() => pushBuild(codeView.pid, b)} disabled={!hasContent || running || ghBusy}>{ghBusy ? "Pushing…" : "Push to GitHub"}</button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
 
         {/* ── v1.2 SHOW-TEXT MODAL: when the clipboard is blocked, the export is shown here to copy by hand ── */}
         {viewText && (
@@ -2539,6 +3115,54 @@ const CSS = `
 .mf.go{background:linear-gradient(180deg,#9BE5BF,var(--green));color:#082016;border-color:var(--green);font-weight:600;}
 .mf.go:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px);}
 .mf:disabled{opacity:.4;}
+
+/* v1.3 code view */
+.ic-btn.build.code{color:#0B1026;background:linear-gradient(180deg,#9BE5BF,var(--green));border-color:var(--green);font-weight:600;}
+.ic-btn.build.code:hover:not(:disabled){filter:brightness(1.07);}
+.ic-btn:disabled{opacity:.45;cursor:not-allowed;}
+.modal.code-modal{max-width:1080px;max-height:94%;display:flex;flex-direction:column;overflow:hidden;}
+.cb-status{margin-bottom:10px;}
+.cb-line{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);line-height:1.4;}
+.cb-bar{height:5px;border-radius:99px;background:rgba(190,205,255,.1);margin-top:8px;overflow:hidden;}
+.cb-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--green));border-radius:99px;transition:width .45s var(--ease);box-shadow:0 0 12px rgba(127,214,168,.6);}
+.cb-sum{font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:10px;}
+.cb-sum code{font-family:var(--mono);font-size:11.5px;color:var(--gold2);}
+.cb-vers{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;}
+.cb-body{flex:1;min-height:300px;display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;margin-bottom:12px;overflow:hidden;}
+.cb-tree{overflow-y:auto;border:1px solid var(--hair);border-radius:13px;background:rgba(6,9,23,.45);padding:6px 0;}
+.cb-dir{font-family:var(--mono);font-size:11px;color:var(--muted);padding:5px 10px;}
+.cb-file{display:flex;align-items:center;gap:7px;width:100%;text-align:left;background:none;border:none;border-left:2px solid transparent;color:var(--text);font-family:var(--mono);font-size:11.5px;padding:5px 10px;}
+.cb-fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cb-file:hover{background:rgba(190,205,255,.06);}
+.cb-file.on{background:rgba(127,214,168,.1);border-left-color:var(--green);}
+.cb-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--hair2);}
+.cb-dot.done{background:var(--green);}
+.cb-dot.writing,.cb-dot.planning{background:var(--gold);animation:blink 1s infinite;}
+.cb-dot.failed{background:var(--coral);}
+.cb-dot.truncated,.cb-dot.partial,.cb-dot.stopped{background:var(--violet);}
+.cb-prev{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--hair);border-radius:13px;background:rgba(6,9,23,.6);}
+.cb-ph{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--hair);}
+.cb-path{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--gold2);margin-right:auto;word-break:break-all;}
+.cb-own{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);}
+.cb-purpose{font-size:11.5px;color:var(--muted);padding:7px 12px 0;line-height:1.45;}
+.cb-err{font-size:11.5px;color:var(--coral);padding:7px 12px 0;line-height:1.45;}
+.cb-pusherr{padding:0 0 10px;}
+.cb-code{flex:1;min-height:0;margin:0;padding:12px 14px;overflow:auto;font-family:var(--mono);font-size:11.5px;line-height:1.6;color:#DCE2F7;white-space:pre;tab-size:2;}
+.cb-empty{padding:18px 12px;font-size:12px;color:var(--muted);line-height:1.5;}
+.cb-repos{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted);margin-bottom:10px;}
+.cb-repos a{color:var(--green);}
+.cb-gh{font-size:12px;color:var(--gold2);margin-bottom:10px;}
+.cb-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#A9EFE6;background:rgba(79,209,197,.09);border:1px solid rgba(79,209,197,.28);border-radius:11px;padding:8px 11px;margin-bottom:10px;line-height:1.45;}
+.cb-note span{flex:1;min-width:200px;}
+.cb-foot{flex-wrap:wrap;align-items:center;justify-content:flex-start;}
+.cb-spacer{flex:1;}
+.cb-priv{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;}
+.cb-priv input{accent-color:var(--green);width:15px;height:15px;}
+.mf.cp{padding:10px 11px;}
+.set-steps{font-size:12.5px;color:var(--muted);line-height:1.6;margin:0 0 12px;padding-left:18px;}
+.set-steps b{color:var(--text);font-weight:600;}
+.set-steps a{color:var(--teal);}
+@media (max-width:760px){.cb-body{grid-template-columns:1fr;grid-template-rows:140px minmax(240px,1fr);}.modal.code-modal{padding:16px;}.cb-spacer{display:none;}}
 
 /* command palette */
 .pal-wrap{position:fixed;inset:0;z-index:80;display:flex;justify-content:center;align-items:flex-start;padding:11vh 16px 16px;background:rgba(4,6,16,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);animation:fadeIn .16s ease both;}

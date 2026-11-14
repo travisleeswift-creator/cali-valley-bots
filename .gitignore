@@ -1,3 +1,5 @@
 node_modules
 dist
 .deploy
+tests/.sample-*.zip
+tests/.app-under-test.mjs

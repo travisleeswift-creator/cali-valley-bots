@@ -1,5 +1,38 @@
 # Changelog
 
+## v1.3 — 13 Nov 2026
+
+Turn a signed-off build into a real app: **Build it**, **Download zip** and **Push to GitHub**. Approved by Tony at 23:50 UK on 13 Nov 2026. Data key, merge rules and the no-delete rules are unchanged. `src/App.jsx` still imports only `react` (the zip writer and the GitHub client are inline), so it still pastes straight into Claude. Fix 4 (a Sync-blocked message inside Claude) is still on hold.
+
+### Build it (Ledger)
+
+- Every signed-off build in the Ledger has **Build it**. Marcus plans the files (4–18, README always included; a PWA manifest and service worker for phone/installable web apps), then each file's owner writes it, one file at a time, with the files already written as context so names and APIs line up.
+- Uses the same AI link as the rest of the app: keyless Claude inside Claude; outside Claude the proxy URL or Anthropic API key in Settings. With no AI link it says so and offers **Open Settings**. Each file asks for at least 8,000 tokens (up to 16,000 if Max reply length is higher).
+- The code view shows progress file by file, a file tree (folders first) and a preview of each file with **Copy file**. Files cut short by the length limit are marked, and **Resume** writes any unfinished, failed or cut-short file again.
+- Everything is kept in the project record as it lands (`codeBuilds` on each project). Closing the page mid-build loses nothing; the build reopens as stopped and **Resume** carries on. **Build again** makes a new version and keeps the old one. Builds are in the backup, the project record JSON and Sync, and they merge by id (newer copy wins; repo links from both sides are kept). Records log each build and each push (source "Code build").
+- Paths from the plan are cleaned: relative only, no `..`, no `.git`, no duplicates, at most 24 files.
+
+### Download zip
+
+- A standard zip made in the browser (inline writer: UTF-8 names, CRC-32, deflated with the browser's own CompressionStream where available, else stored), with all files under one folder named after the app.
+- The note says **"Download started"**, never "downloaded", and offers **Copy instead**, which copies every file as one text document. If copying is blocked too, **Show text** opens it, as in v1.2.
+
+### Push to GitHub
+
+- **Settings → GitHub**: paste a fine-grained personal access token (Repository access: All repositories; permissions: Administration read/write and Contents read/write). It is masked, stored under its own browser-only key (`cali_valley_bots_github_v1`), and is never part of the saved record, a backup, an export or Sync. **Test token** checks sign-in only. **Forget token** removes it from the browser.
+- **Push to GitHub** (code view) creates a **new** repo named after the app (private by default; untick **Private repo** for public). If the name is taken it tries `-2`, `-3`… and never writes to a repo that already exists. All files go in through the git data API (blobs → tree → one commit → branch moved with `force: false`). GitHub's starter commit comes first, because the git data API can't write to an empty repo. The new commit's tree holds exactly the generated files.
+- Success shows the repo link in the code view and in Records. Failures say what happened and what to tick (401 expired or wrong token, 403 missing permission, network or page blocking api.github.com). If GitHub never finished setting up a new repo, nothing is written and the empty repo's link is shown.
+
+### Tests
+
+- `npm run test:v13` (`tests/v13-unit.mjs`): zip output checked with `unzip -l` / `unzip -t` and byte-for-byte extraction (deflate and store), path and plan cleaning, merge, and the whole GitHub flow against a mocked fetch: skips existing names, never writes to them, one blob per file, exact tree, one commit, `force: false`, token only in the Authorization header, and every error path. No network, no real token.
+- `tests/v13-e2e.py` (Playwright, headless Chromium, AI and GitHub mocked): no-AI message, Build it end to end, file tree and preview, zip download, push, token kept out of the record/settings/backup, Records entries, reload survival, phone layout.
+
+### Versions
+
+- Web header comment and runtime: v1.3 (shown in Settings and on the landing screen). package.json 1.3.0.
+- The phone app (`/expo`) is unchanged at 1.2.0 and doesn't have Build it yet. It doesn't remove builds: web merges keep them.
+
 ## v1.2 — 12 Nov 2026
 
 Three approved fixes from the v1.1 test run (4 — a Sync-blocked message inside Claude — is on hold until Sync is tested inside Claude). Data key, data shape, merge rules and the no-delete rules are unchanged. `src/App.jsx` still imports only `react` and still uses `window.storage` plus the keyless call inside Claude.

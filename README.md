@@ -1,6 +1,6 @@
-# Cali Valley Bots — Team Console
+# Cali Valley Bots — Team Console (v1.3)
 
-An 11-person AI build team (Marcus, Elena, Kai, Levi, Nicole, Sophia, Alexander, Diego, Amara, Isabella, Jonas) that can work on **any app**. Built on GT Team Console v3.2. Each worker carries their **full CV** in every call (v1.2), plus a short team summary and what they own.
+An 11-person AI build team (Marcus, Elena, Kai, Levi, Nicole, Sophia, Alexander, Diego, Amara, Isabella, Jonas) that can work on **any app**, and (v1.3) turn a signed-off build into a runnable app, a zip and a GitHub repo. Built on GT Team Console v3.2. Each worker carries their **full CV** in every call (v1.2), plus a short team summary and what they own.
 
 Everything lives in one file: **`src/App.jsx`**. It only imports `react`, so you can paste it straight into Claude as an artifact, or run it as a normal website. The logo, avatars and icons are inline SVG — there are no image files.
 
@@ -15,6 +15,10 @@ There is also a native phone app in **`/expo`** (Expo, opens in Expo Go) with th
 - **Signed-off builds:** in the Ledger, **Copy build** or **Download** any entry as a self-contained Markdown document (decision, gates, correction history, source reply), or **All builds** for one file.
 - **Copy beside every Download (v1.2):** backup, All builds, ledger, and records Markdown / JSON / CSV each have a copy button that puts exactly the same document on the clipboard. Browsers can block a download without telling the page (Claude's artifact preview can), so the app says **"Download started"**, never "downloaded", and offers **Copy instead**. If copying is blocked too, **Show text** opens the document to copy by hand.
   - Inside Claude, the backup reminder only clears when you tap **It saved** (after a download) or **I've saved it** (after a copy). On a normal website it clears when the download starts.
+- **Build it, Download zip, Push to GitHub (v1.3):** on any signed-off build in the Ledger, **Build it** has the team write a complete, runnable app. Marcus plans the files, then each owner writes theirs one at a time. The code view shows progress, a file tree and a preview of every file. The result is kept in the project record, and **Resume** finishes an interrupted build.
+  - **Download zip** makes the zip in the browser, with **Copy instead** (every file as one text document) if the download doesn't appear.
+  - **Push to GitHub** creates a **new** repo on your account (private by default) and commits every file in one commit. It never writes to an existing repo. It needs a fine-grained token in Settings → GitHub (All repositories; Administration and Contents read/write). The token stays in this browser only and is never in a backup, an export or Sync.
+  - Build it needs an AI link: inside Claude, none; on the live site, a proxy URL or an Anthropic API key in Settings. Push to GitHub works on the live site. Claude's artifact preview may block calls to api.github.com, so use Download zip there.
 - **Records:** every input from every worker on the project is filed with its time, worker and source. That covers chat replies, multi-send answers, relay hand-offs, war-room takes, chair syntheses and sign-offs, plus your own messages.
   - Filter by worker or source, and search one project or all of them.
   - Export as **Markdown**, **JSON** or **CSV**. The CSV columns match the Notion "Cali Valley Bots — Worker Records" database: Summary, Project, Worker, Source, Handed to, Input, When, Crypto gate (Levi), QA gate (Jonas).
@@ -45,6 +49,7 @@ Data key: `cali_valley_bots_v1`. The old `gt_console_v3`, `v2` and `v1` keys are
 npm install
 npm run dev      # local
 npm run build    # production build in dist/
+npm run test:v13 # v1.3 unit checks (zip + mocked GitHub; no network)
 ```
 
 ## Deploy (Cloudflare Workers, free tier)
