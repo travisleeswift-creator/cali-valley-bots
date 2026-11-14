@@ -2,12 +2,17 @@
 
 An 11-person AI build team (Marcus, Elena, Kai, Levi, Nicole, Sophia, Alexander, Diego, Amara, Isabella, Jonas) that can work on **any app**. Built on GT Team Console v3.2.
 
-Everything lives in one file: **`src/App.jsx`**. It only imports `react`, so you can paste it straight into Claude as an artifact, or run it as a normal website.
+Everything lives in one file: **`src/App.jsx`**. It only imports `react`, so you can paste it straight into Claude as an artifact, or run it as a normal website. The logo, avatars and icons are inline SVG — there are no image files.
+
+There is also a native phone app in **`/expo`** (Expo, opens in Expo Go) with the same team, data shape and sync. See `expo/README.md`.
 
 ## What it does
 
 - **Projects:** create, rename and switch projects. Each one has its own name and app brief, which every worker gets as their product context. Each project also keeps its own threads, inbox, relay log, war room, ledger and archive. Your old GT console data moves into the **GT · Get This** project.
 - **Team chat, auto-relay hand-offs, multi-send, inbox and war room:** these work the same as v3.2.
+  - Auto-relay chains at most **8 hand-offs** per send, then pauses with a Continue button so a chain can't run away.
+- **Landing screen, glass sidebar and command palette:** press **Ctrl/⌘ + K** to jump to any worker, project, view or action. On phones the sidebar becomes a floating bottom tab bar. Motion respects the system "reduce motion" setting.
+- **Signed-off builds:** in the Ledger, **Copy build** or **Download** any entry as a self-contained Markdown document (decision, gates, correction history, source reply), or **All builds** for one file.
 - **Records:** every input from every worker on the project is filed with its time, worker and source. That covers chat replies, multi-send answers, relay hand-offs, war-room takes, chair syntheses and sign-offs, plus your own messages.
   - Filter by worker or source, and search one project or all of them.
   - Export as **Markdown**, **JSON** or **CSV**. The CSV columns match the Notion "Cali Valley Bots — Worker Records" database: Summary, Project, Worker, Source, Handed to, Input, When, Crypto gate (Levi), QA gate (Jonas).
@@ -15,6 +20,8 @@ Everything lives in one file: **`src/App.jsx`**. It only imports `react`, so you
 - **Backup and restore:** export everything to one file, or restore from a Cali Valley Bots backup, a project JSON or an old GT console backup. Restoring merges the data in and never removes anything.
 - **Optional device sync:** set the same private sync code on each device and press **Sync devices**.
   - Your record is encrypted in the browser with that code (AES-GCM) before it's stored in the app's free Cloudflare KV.
+  - The storage address and the encryption key are derived separately: one PBKDF2 master (150,000 rounds), then HKDF with two different labels. The address reveals nothing about the key, and every guess at the code costs the full PBKDF2 work.
+  - Records synced before this change (address = SHA-256 of the code) are still read and merged on every sync, then re-filed at the new address. The old blob is never written to or deleted.
   - Sync merges both ways and never deletes.
 - **Longer replies:** the default is 4,000 tokens, and you can change it in Settings.
 

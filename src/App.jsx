@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 
 /* ────────────────────────────────────────────────────────────────
-   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v1.0, built on GT Team Console v3.2)
+   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v1.1, built on GT Team Console v3.2)
    11 workers · any project / any app · individual chat · auto-relay
    chaining · MULTI-SEND · INBOX · War Room · Sign-off Ledger ·
    RECORDS (every input from every worker, per project).
@@ -19,10 +19,17 @@ import { useState, useEffect, useRef } from "react";
      ledger entries are CORRECTED, never overwritten — originals kept.
    · Restore / Sync MERGE — they only ever add, never remove.
    · Autosave will not overwrite a loaded record with empty state.
+
+   v1.1 — VISUAL LAYER + TWO ADDITIONS (data shape and key unchanged):
+   · Brand, landing screen, SVG avatars, glass sidebar, mobile tab bar,
+     Cmd/Ctrl-K palette, motion. Everything is inline — still only react.
+   · Sync: storage id and encryption key are now derived separately
+     (PBKDF2 master → HKDF, two labels). Older synced blobs still open.
+   · Ledger: copy or download any signed-off build as Markdown.
 ──────────────────────────────────────────────────────────────── */
 
 const APP_NAME = "Cali Valley Bots";
-const MAX_CHAIN = 5;
+const MAX_CHAIN = 8;   // automatic hand-offs per send; after that the chain pauses for the operator
 const POOL = 3;
 const STORE_KEY = "cali_valley_bots_v1";
 const SETTINGS_KEY = "cali_valley_bots_settings_v1";
@@ -398,12 +405,27 @@ function mergeRoot(local, inc) {
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 function bytesToB64(bytes) { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); }
+const hex = buf => Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+
+/* Sync keys, v2: ONE PBKDF2 master, then HKDF with two different labels — the
+   storage id and the encryption key are independent outputs. Knowing or
+   guessing the id tells you nothing about the key, so finding the blob and
+   decrypting it are two separate problems.
+   Legacy (v1): id = SHA-256(code), key = PBKDF2(code) — both straight off the
+   code. The v1 key is the same bytes as the v2 master, so one derivation also
+   yields a decrypt-only key for blobs synced before this change. Those stay
+   readable, are merged on every sync, and are never written to or deleted. */
 async function syncKeys(code) {
   const enc = new TextEncoder();
-  const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode("cvb-sync-id:" + code)))).map(b => b.toString(16).padStart(2, "0")).join("");
-  const base = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveKey"]);
-  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: enc.encode("cali-valley-bots-sync-v1"), iterations: 150000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  return { id, key };
+  const base = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveBits"]);
+  const master = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: enc.encode("cali-valley-bots-sync-v1"), iterations: 150000, hash: "SHA-256" }, base, 256);
+  const hk = await crypto.subtle.importKey("raw", master, "HKDF", false, ["deriveBits", "deriveKey"]);
+  const salt = enc.encode("cvb-sync-v2");
+  const idBits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info: enc.encode("cvb:storage-id") }, hk, 256);
+  const key = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: enc.encode("cvb:record-encryption") }, hk, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const legacyId = hex(await crypto.subtle.digest("SHA-256", enc.encode("cvb-sync-id:" + code)));
+  const legacyKey = await crypto.subtle.importKey("raw", master, { name: "AES-GCM" }, false, ["decrypt"]);
+  return { id: hex(idBits), key, legacyId, legacyKey };
 }
 async function sealJSON(obj, key) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -428,6 +450,166 @@ function download(name, content, type) {
 const currentText = r => (r.corrections && r.corrections.length ? r.corrections[r.corrections.length - 1].text : r.text) || "";
 const ledgerDecision = e => (e.corrections && e.corrections.length ? e.corrections[e.corrections.length - 1].decision : e.decision) || "";
 const ledgerNotes = e => (e.corrections && e.corrections.length && e.corrections[e.corrections.length - 1].notes != null ? e.corrections[e.corrections.length - 1].notes : e.notes) || "";
+
+/* ──────────────────────────────────────────────────────────────
+   BRAND — everything drawn inline so there are no external images
+   and the file still imports nothing but react.
+────────────────────────────────────────────────────────────── */
+
+/* Icon mark: a valley cut by a low sun, with a circuit trace running the
+   ridge line and a node where the signal leaves — sunset + bot in one shape. */
+function Mark({ size = 36, id = "m" }) {
+  return (
+    <svg className="mark" width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#1A2340" /><stop offset="100%" stopColor="#3B2B4A" />
+        </linearGradient>
+        <linearGradient id={`${id}-sun`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FFD37A" /><stop offset="55%" stopColor="#E8B04B" /><stop offset="100%" stopColor="#F0775A" />
+        </linearGradient>
+        <linearGradient id={`${id}-ridge`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#5FD0C5" /><stop offset="100%" stopColor="#F0775A" />
+        </linearGradient>
+        <clipPath id={`${id}-clip`}><rect x="2" y="2" width="44" height="44" rx="13" /></clipPath>
+      </defs>
+      <rect x="2" y="2" width="44" height="44" rx="13" fill={`url(#${id}-sky)`} />
+      <g clipPath={`url(#${id}-clip)`}>
+        <circle cx="24" cy="27" r="11" fill={`url(#${id}-sun)`} opacity="0.95" />
+        <circle cx="24" cy="27" r="16" fill={`url(#${id}-sun)`} opacity="0.14" />
+        {/* far ridge */}
+        <path d="M2 34 L13 23 L21 31 L30 20 L40 30 L46 25 L46 46 L2 46 Z" fill="#141A2E" opacity="0.72" />
+        {/* near ridge, traced as a circuit */}
+        <path d="M2 40 L12 31 L19 37 L28 28 L37 36 L46 30" stroke={`url(#${id}-ridge)`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        <path d="M2 41 L12 32 L19 38 L28 29 L37 37 L46 31 L46 46 L2 46 Z" fill="#0D1119" opacity="0.88" />
+        <circle cx="28" cy="28" r="2.6" fill="#5FD0C5" />
+        <circle cx="28" cy="28" r="4.6" fill="#5FD0C5" opacity="0.22" />
+        <path d="M28 28 L28 20" stroke="#5FD0C5" strokeWidth="1.3" strokeLinecap="round" opacity="0.8" />
+        <circle cx="28" cy="18.4" r="1.5" fill="#FFD37A" />
+      </g>
+      <rect x="2.75" y="2.75" width="42.5" height="42.5" rx="12.25" stroke="rgba(255,255,255,.14)" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function Wordmark({ size = 36, sub = true, id = "w" }) {
+  return (
+    <div className="wordmark">
+      <Mark size={size} id={id} />
+      <div className="wm-text">
+        <div className="wm-top" style={{ fontSize: size * 0.49 }}>
+          Cali Valley <span className="wm-accent">Bots</span>
+        </div>
+        {sub && <div className="wm-sub">11 workers · any app</div>}
+      </div>
+    </div>
+  );
+}
+
+/* Worker avatar: deterministic monogram tile tinted with the worker's accent.
+   The arc and the node position come from the id, so each one is its own.
+   No gradient ids on purpose — the same avatar renders in several places. */
+function Avatar({ emp, size = 40, ring = false }) {
+  const parts = emp.name.replace(/^Dr\.\s*/, "").split(" ").filter(w => /^[A-Za-z]/.test(w));
+  const mono = (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  let h = 0; for (let i = 0; i < emp.id.length; i++) h = (h * 31 + emp.id.charCodeAt(i)) >>> 0;
+  const rot = h % 360;
+  const rad = (rot - 90) * Math.PI / 180;
+  const nx = 24 + 20.5 * Math.cos(rad), ny = 24 + 20.5 * Math.sin(rad);
+  return (
+    <svg className={"avatar" + (ring ? " ringed" : "")} width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" style={{ "--a": emp.accent }}>
+      <rect x="1" y="1" width="46" height="46" rx="15" fill="#0C1230" />
+      <rect x="1" y="1" width="46" height="46" rx="15" fill={emp.accent} opacity="0.2" />
+      <rect x="1.6" y="1.6" width="44.8" height="44.8" rx="14.4" fill="none" stroke={emp.accent} strokeOpacity="0.34" strokeWidth="1.2" />
+      <circle cx="24" cy="24" r="20.5" fill="none" stroke={emp.accent} strokeWidth="1.5" strokeOpacity="0.62"
+        strokeDasharray={`${30 + (h % 34)} 200`} transform={`rotate(${rot - 90} 24 24)`} strokeLinecap="round" />
+      <circle cx={nx} cy={ny} r="2.3" fill={emp.accent} />
+      <text x="24" y="25" textAnchor="middle" dominantBaseline="central"
+        fontFamily="'Bricolage Grotesque','Space Grotesk',system-ui,sans-serif" fontWeight="700" fontSize="17" letterSpacing="0.3" fill="#F3F0E8">{mono}</text>
+    </svg>
+  );
+}
+
+/* Nav glyphs — stroked, 24-grid, all one visual family. */
+const ICONS = {
+  chat: "M4 12a8 7.5 0 0 1 8-7.5 8 7.5 0 0 1 8 7.5 8 7.5 0 0 1-8 7.5c-1 0-2-.12-2.9-.35L5.5 21l.6-3.1A7.4 7.4 0 0 1 4 12Z",
+  inbox: "M3.5 13.5h4l1.2 2.2h6.6l1.2-2.2h4M3.5 13.5 6 5.2h12l2.5 8.3v4.1a1.4 1.4 0 0 1-1.4 1.4H4.9a1.4 1.4 0 0 1-1.4-1.4Z",
+  war: "M12 3.2 20 7v5.3c0 4.3-3.2 7.4-8 8.5-4.8-1.1-8-4.2-8-8.5V7ZM9 12l2.2 2.2L15.4 10",
+  ledger: "M6 3.4h9.3L19 7.1v13.5H6ZM9 9h7M9 12.6h7M9 16.2h4.6",
+  records: "M4.2 6.4c0-1.3 3.5-2.4 7.8-2.4s7.8 1.1 7.8 2.4-3.5 2.4-7.8 2.4S4.2 7.7 4.2 6.4Zm0 0v11.2c0 1.3 3.5 2.4 7.8 2.4s7.8-1.1 7.8-2.4V6.4M4.2 12c0 1.3 3.5 2.4 7.8 2.4s7.8-1.1 7.8-2.4",
+  settings: "M12 15.1a3.1 3.1 0 1 0 0-6.2 3.1 3.1 0 0 0 0 6.2Zm8-3.1a8 8 0 0 0-.14-1.5l2-1.5-1.9-3.3-2.35.95a8 8 0 0 0-2.6-1.5L14.6 2.6H9.4L9 5.15a8 8 0 0 0-2.6 1.5L4.04 5.7 2.14 9l2 1.5a8 8 0 0 0 0 3L2.14 15l1.9 3.3 2.36-.95a8 8 0 0 0 2.6 1.5l.4 2.55h5.2l.4-2.55a8 8 0 0 0 2.6-1.5l2.35.95 1.9-3.3-2-1.5c.1-.5.15-1 .15-1.5Z",
+  search: "M10.8 17.6a6.8 6.8 0 1 0 0-13.6 6.8 6.8 0 0 0 0 13.6Zm5-1.8 4 4",
+  spark: "M13 3 5.5 13.5h5.2L10 21l8.5-10.5h-5.4Z",
+};
+const MOD_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌘K" : "Ctrl K";
+function Icon({ name, size = 19 }) {
+  return (
+    <svg className="nav-ico" width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+const VIEWS = [
+  { id: "chat", label: "Team", icon: "chat" },
+  { id: "inbox", label: "Inbox", icon: "inbox" },
+  { id: "war", label: "War Room", icon: "war" },
+  { id: "ledger", label: "Ledger", icon: "ledger" },
+  { id: "records", label: "Records", icon: "records" },
+  { id: "settings", label: "Settings", icon: "settings" },
+];
+
+/* ── Hero: the landing screen shown before the console ── */
+function Hero({ onEnter, projectName, recordCount }) {
+  return (
+    <div className="hero">
+      <div className="hero-sky" aria-hidden="true">
+        <span className="sky-grad" />
+        <span className="sky-stars" />
+        <span className="sky-glow g1" /><span className="sky-glow g2" />
+        <span className="sky-sun" />
+        <svg className="sky-ridge" viewBox="0 0 1440 320" preserveAspectRatio="none">
+          <path d="M0 214 L120 150 L218 196 L340 110 L452 180 L560 128 L690 206 L812 96 L930 172 L1040 124 L1168 198 L1290 132 L1440 190 L1440 320 L0 320 Z" fill="#141B45" opacity="0.78" />
+          <path d="M0 262 L96 214 L190 244 L318 176 L420 232 L548 190 L660 250 L792 168 L900 228 L1024 196 L1150 252 L1284 204 L1440 246 L1440 320 L0 320 Z" fill="#0A0F28" />
+          <path className="ridge-trace" pathLength="100" d="M0 262 L96 214 L190 244 L318 176 L420 232 L548 190 L660 250 L792 168 L900 228 L1024 196 L1150 252 L1284 204 L1440 246" fill="none" stroke="#4FD1C5" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+          <path className="ridge-signal" pathLength="100" d="M0 262 L96 214 L190 244 L318 176 L420 232 L548 190 L660 250 L792 168 L900 228 L1024 196 L1150 252 L1284 204 L1440 246" fill="none" stroke="#FFD98A" strokeWidth="3" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span className="ridge-node n1" /><span className="ridge-node n2" /><span className="ridge-node n3" />
+      </div>
+      <div className="hero-inner"><div className="hero-body">
+        <div className="hero-brand"><Wordmark size={46} sub={false} id="hero" /></div>
+        <h1 className="hero-h1">Your elite build team, <span className="grad">on any app</span></h1>
+        <p className="hero-p">
+          Eleven senior specialists who hand work to each other on their own and file every
+          decision as a record you keep.
+        </p>
+        <button className="hero-cta" onClick={onEnter} autoFocus>
+          Enter the studio
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h13M12 5.5 18.5 12 12 18.5" /></svg>
+        </button>
+        <div className="hero-meta">
+          <span>Working on <b>{projectName}</b></span>
+          {recordCount > 0 && <><span className="dotsep" /><span><b>{recordCount}</b> record{recordCount === 1 ? "" : "s"} kept</span></>}
+          <span className="dotsep" /><span>Nothing is ever deleted</span>
+        </div>
+        <div className="hero-roster">
+          {EMPLOYEES.map((e, i) => (
+            <div key={e.id} className="float-card" style={{ "--a": e.accent, "--d": `${(i * 0.37) % 2.6}s`, "--r": `${((i * 53) % 5) - 2}deg` }}>
+              <Avatar emp={e} size={40} ring />
+              <div className="fc-text">
+                <div className="fc-name">{first(e.name)}</div>
+                <div className="fc-role">{HERO_ROLE[e.id]}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div></div>
+    </div>
+  );
+}
+
+const HERO_ROLE = { marcus: "Architecture", elena: "Product", kai: "Backend", levi: "Security", nicole: "DevOps", sophia: "Mobile", alexander: "Web", diego: "Platform · PWA", amara: "Design", isabella: "Audio · media", jonas: "Quality" };
 
 export default function App() {
   const [data, setData] = useState(null);
@@ -463,6 +645,11 @@ export default function App() {
   // modals
   const [correcting, setCorrecting] = useState(null);
   const [projEdit, setProjEdit] = useState(null);
+  // shell: landing screen, sidebar, command palette (view state only — never saved)
+  const [entered, setEntered] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(false);
+  const [palette, setPalette] = useState(null);   // { q, i } while open
+  const paletteRef = useRef(null);
 
   const scrollRef = useRef(null);
   const fileRef = useRef(null);
@@ -518,9 +705,26 @@ export default function App() {
     })();
   }, [data, loaded]);
 
-  useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [data, activeId, busy, view]);
+  /* chat and war room follow the newest line; the newest-first lists open at the top */
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && (view === "chat" || view === "war")) el.scrollTop = el.scrollHeight;
+  }, [data, activeId, busy, view, entered]);
 
-  if (!data) return <div className="gt-root"><style>{CSS}</style><div className="loading">Loading {APP_NAME}…</div></div>;
+  /* Cmd/Ctrl-K opens the command palette from anywhere; Esc closes it */
+  useEffect(() => {
+    const onKey = e => {
+      if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === "k") {
+        e.preventDefault();
+        setEntered(true);
+        setPalette(p => (p ? null : { q: "", i: 0 }));
+      } else if (e.key === "Escape") setPalette(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (!data) return <div className="gt-root"><style>{CSS}</style><div className="loading"><Mark size={44} id="load" /><span>Loading {APP_NAME}…</span></div></div>;
 
   const pid = data.activeProjectId;
   const P = data.projects[pid];
@@ -581,6 +785,8 @@ export default function App() {
 
     if (relay) {
       updProj(p, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: toId, to: relay.to, auto: willAuto, t: Date.now() }] }));
+      if (!willAuto && autoRelay && allowAuto && depth >= MAX_CHAIN)
+        setDataNote(`Relay chain paused after ${MAX_CHAIN} hand-offs so it can't run away. Nothing was lost — press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread to carry on.`);
       if (willAuto) {
         if (dataRef.current.activeProjectId === p) setActiveId(relay.to);
         await sleep(420);
@@ -722,20 +928,26 @@ export default function App() {
     const base = (settings.syncUrl || DEFAULT_SYNC_URL).replace(/\/+$/, "");
     setSyncing(true);
     try {
-      const { id, key } = await syncKeys(code);
-      const r = await fetch(`${base}/${id}`);
-      let pulled = null;
+      const { id, key, legacyId, legacyKey } = await syncKeys(code);
+      const [r, lr] = await Promise.all([fetch(`${base}/${id}`), fetch(`${base}/${legacyId}`).catch(() => null)]);
+      if (r.status !== 200 && r.status !== 404) throw new Error(`server ${r.status}`);
+      let pulled = null, legacyRead = false;
+      const mergeIn = remote => { const inc = rootFromAny(remote); let res; commit(d => { res = mergeRoot(d, inc); return res.root; }); pulled = pulled ? { merged: Math.max(pulled.merged, res.merged), added: pulled.added + res.added } : res; };
       if (r.status === 200) {
         let remote;
         try { remote = await openJSON(await r.text(), key); } catch (_) { throw new Error("couldn't decrypt — wrong sync code?"); }
-        const inc = rootFromAny(remote);
-        commit(d => { pulled = mergeRoot(d, inc); return pulled.root; });
-      } else if (r.status !== 404) throw new Error(`server ${r.status}`);
+        mergeIn(remote);
+      }
+      /* a record synced before the split-key change: still readable, merged in, left in place */
+      if (lr && lr.status === 200) {
+        try { mergeIn(await openJSON(await lr.text(), legacyKey)); legacyRead = true; } catch (_) {}
+      }
+      const migrated = legacyRead && r.status === 404;
       const { lastExportAt, lastSyncAt, ...rest } = dataRef.current;
       const put = await fetch(`${base}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: await sealJSON({ ...rest, savedAt: Date.now() }, key) });
       if (!put.ok) throw new Error(`server ${put.status}`);
       commit(d => ({ ...d, lastSyncAt: Date.now() }));
-      setDataNote(pulled ? `Synced — pulled ${pulled.merged + pulled.added} project(s) from the cloud, merged, and pushed this device's record back. Nothing removed.` : "Synced — this device's record is now in the cloud (encrypted with your sync code).");
+      setDataNote((pulled ? `Synced — pulled ${pulled.merged + pulled.added} project(s) from the cloud, merged, and pushed this device's record back. Nothing removed.` : "Synced — this device's record is now in the cloud (encrypted with your sync code).") + (migrated ? " Your older synced record was read and re-filed at the new split-key address; the old copy is left where it was." : ""));
     } catch (e) {
       setDataNote(`Sync failed (${e.message || "network"}). Nothing was lost — your record is still saved here.`);
     }
@@ -866,6 +1078,64 @@ export default function App() {
     } catch (_) { setDataNote("Export blocked by the browser here — the ledger is still saved in the console."); }
   }
 
+  /* ── one signed-off build: the entry, its gates, decision, correction
+     history and the reply that settled it — as a self-contained Markdown
+     document you can copy to the clipboard or download. ── */
+  function buildMarkdown(e) {
+    const o = byId[e.empId];
+    return [
+      `# ${P.name} — Build #${e.n}: ${e.title}`, "",
+      `**Signed off:** ${stamp(e.at)}`,
+      `**Owner:** ${o ? `${o.name} — ${o.title}` : e.empId}`,
+      `**Gates:** ${gateStr(e.gates)}`,
+      `**Project:** ${P.name}`, "",
+      "## Decision", "",
+      ledgerDecision(e) || "_No decision line recorded._", "",
+      ...(ledgerNotes(e) ? ["## Notes", "", ledgerNotes(e), ""] : []),
+      ...((e.corrections || []).length
+        ? ["## Correction history", "", "_Originals are always kept._", "",
+           `- **Original · ${stamp(e.at)}** — ${e.decision || "—"}${e.notes ? ` · notes: ${e.notes}` : ""}`,
+           ...e.corrections.map(c => `- **Corrected · ${stamp(c.at)}** — ${c.decision || "—"}${c.notes ? ` · notes: ${c.notes}` : ""}${c.note ? ` _(${c.note})_` : ""}`), ""]
+        : []),
+      ...(e.evidence ? ["## Source reply", "", "> " + e.evidence.replace(/\n/g, "\n> "), ""] : []),
+      "---", `_${APP_NAME} · build #${e.n} of ${ledger.length} · exported ${day(Date.now())}_`, "",
+    ].join("\n");
+  }
+  function copyBuild(e) {
+    const md = buildMarkdown(e);
+    const ok = () => setDataNote(`Build #${e.n} "${e.title}" copied — paste it anywhere.`);
+    const fallback = () => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = md; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta);
+        ok();
+      } catch (_) { setDataNote("This browser blocked copying — use Download instead; nothing was lost."); }
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(md).then(ok, fallback);
+      else fallback();
+    } catch (_) { fallback(); }
+  }
+  function downloadBuild(e) {
+    try {
+      download(`${slug(P.name)}_build_${e.n}_${slug(e.title).slice(0, 40)}.md`, buildMarkdown(e), "text/markdown");
+      setDataNote(`Build #${e.n} downloaded as Markdown.`);
+    } catch (_) { setDataNote("Download blocked by the browser here — try Copy instead."); }
+  }
+  /* every signed-off build on this project, as one document */
+  function downloadAllBuilds() {
+    if (!ledger.length) { setDataNote("Nothing signed off yet on this project."); return; }
+    const body = [
+      `# ${P.name} — SIGNED-OFF BUILDS`, "",
+      `**Exported:** ${day(Date.now())} · **Builds:** ${ledger.length} · **Team:** ${APP_NAME}`, "",
+      "---", "",
+      ...ledger.map(e => buildMarkdown(e).replace(/^# /, "## ")),
+    ].join("\n");
+    download(`${slug(P.name)}_signed_off_builds_${day(Date.now())}.md`, body, "text/markdown");
+    setDataNote(`All ${ledger.length} signed-off builds downloaded as one Markdown file.`);
+  }
+
   function exportRecordsMarkdown() {
     const recs = P.records;
     if (!recs.length) { setDataNote("No records on this project yet."); return; }
@@ -927,16 +1197,64 @@ export default function App() {
     .filter(r => !qLow || [currentText(r), r.text, r.brief, whoName(r.empId), r.title, r.question].some(t => t && t.toLowerCase().includes(qLow)))
     .sort((a, b) => b.ts - a.ts);
 
-  return (
+  /* ── shell helpers ── */
+  const go = v => { if (v === "settings") setSettingsDraft(settings); setView(v); };
+  const toggleMulti = on => { setMultiMode(on); if (on) { if (multiTargets.size === 0) setMultiTargets(new Set([activeId])); setView("chat"); } };
+  const pickWorker = id => {
+    if (multiMode) setMultiTargets(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
+    else { setActiveId(id); setView("chat"); }
+  };
+  const unreadOf = id => feed.filter(f => f.empId === id && !f.read).length;
+  const navBadge = id => id === "inbox" ? unread : id === "ledger" ? ledger.length : id === "records" ? P.records.length : 0;
+  const canSync = !!(settings.syncCode && settings.syncCode.length >= 12);
+
+  /* ── command palette: every worker, view, project and the main actions ── */
+  const paletteItems = !palette ? [] : [
+    ...EMPLOYEES.map(e => ({ k: "w-" + e.id, group: "Workers", label: e.name, hint: e.title, emp: e, run: () => { setMultiMode(false); setActiveId(e.id); setView("chat"); } })),
+    ...VIEWS.map(v => ({ k: "v-" + v.id, group: "Views", label: v.label, hint: view === v.id ? "You are here" : "Open " + v.label, icon: v.icon, run: () => go(v.id) })),
+    ...data.projectOrder.map(id => ({ k: "p-" + id, group: "Projects", label: data.projects[id].name, hint: id === pid ? "Current project" : "Switch the whole team to this app", proj: true, run: () => switchProject(id) })),
+    { k: "a-new", group: "Actions", label: "New project", hint: "Give the team a new app to build", run: () => setProjEdit({ id: null, name: "", brief: "" }) },
+    { k: "a-edit", group: "Actions", label: "Edit this project's brief", hint: P.name, run: () => setProjEdit({ id: pid, name: P.name, brief: P.brief }) },
+    { k: "a-multi", group: "Actions", label: multiMode ? "Turn multi-send off" : "Turn multi-send on", hint: "One message to several workers", run: () => toggleMulti(!multiMode) },
+    { k: "a-relay", group: "Actions", label: autoRelay ? "Turn auto-relay off" : "Turn auto-relay on", hint: "Hand-offs chain on their own", run: () => setAutoRelay(v => !v) },
+    { k: "a-builds", group: "Actions", label: "Download all signed-off builds", hint: `${ledger.length} on ${P.name}`, run: downloadAllBuilds },
+    { k: "a-export", group: "Actions", label: "Export backup", hint: "Every project, to one file", run: exportBackup },
+    { k: "a-restore", group: "Actions", label: "Restore from a file", hint: "Merges in — never removes", run: () => fileRef.current && fileRef.current.click() },
+    ...(canSync ? [{ k: "a-sync", group: "Actions", label: "Sync devices", hint: "Encrypted with your sync code", run: syncNow }] : []),
+    { k: "a-home", group: "Actions", label: "Back to the landing screen", hint: APP_NAME, run: () => setEntered(false) },
+  ];
+  const pq = palette ? palette.q.trim().toLowerCase() : "";
+  const paletteShown = paletteItems.filter(it => !pq || `${it.label} ${it.hint} ${it.group}`.toLowerCase().includes(pq));
+  const runPalette = it => { if (!it) return; setPalette(null); it.run(); };
+  const movePalette = d => {
+    const n = paletteShown.length; if (!n) return;
+    const i = (Math.min(palette.i, n - 1) + d + n) % n;
+    setPalette(pl => pl && { ...pl, i });
+    setTimeout(() => { const el = paletteRef.current && paletteRef.current.querySelector(`[data-i="${i}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" }); }, 0);
+  };
+  const viewIdx = Math.max(0, VIEWS.findIndex(v => v.id === view));
+
+  if (!entered) return (
     <div className="gt-root">
+      <style>{CSS}</style>
+      <Hero onEnter={() => setEntered(true)} projectName={P.name} recordCount={Object.values(data.projects).reduce((n, p) => n + p.records.length, 0)} />
+    </div>
+  );
+
+  return (
+    <div className={"gt-root app" + (navCollapsed ? " nav-min" : "")}>
       <style>{CSS}</style>
       <input ref={fileRef} type="file" accept="application/json,.json" style={{ display: "none" }} onChange={onRestoreFile} />
 
-      {/* SIDEBAR */}
+      {/* SIDEBAR — glass, collapsible; hidden on phones (bottom tab bar instead) */}
       <aside className="side">
-        <div className="brand">
-          <div className="brand-title">Cali Valley <span>/ Bots</span></div>
-          <div className="brand-sub">v1.0 · 11 workers · any app</div>
+        <div className="side-top">
+          <button className="brand-btn" onClick={() => setEntered(false)} title="Back to the landing screen">
+            {navCollapsed ? <Mark size={36} id="side" /> : <Wordmark size={36} id="side" />}
+          </button>
+          <button className="collapse-btn" onClick={() => setNavCollapsed(v => !v)} title={navCollapsed ? "Expand the sidebar" : "Collapse the sidebar"} aria-label={navCollapsed ? "Expand the sidebar" : "Collapse the sidebar"}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={navCollapsed ? "M9 5l7 7-7 7" : "M15 5l-7 7 7 7"} /></svg>
+          </button>
         </div>
 
         <div className="proj">
@@ -948,34 +1266,39 @@ export default function App() {
             <button className="proj-btn" onClick={() => setProjEdit({ id: pid, name: P.name, brief: P.brief })} title="Rename / edit this project's brief">Edit</button>
             <button className="proj-btn" onClick={() => setProjEdit({ id: null, name: "", brief: "" })} disabled={locked} title="New project">+ New</button>
           </div>
+          <button className="proj-mini" onClick={() => setPalette({ q: "project", i: 0 })} title={`Project: ${P.name}`}>{P.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "P"}</button>
         </div>
 
-        <div className="viewtabs">
-          <button className={view === "chat" ? "on" : ""} onClick={() => setView("chat")}>Team</button>
-          <button className={view === "inbox" ? "on" : ""} onClick={() => setView("inbox")}>
-            Inbox{unread > 0 && <span className="tabdot">{unread}</span>}
-          </button>
-          <button className={view === "war" ? "on" : ""} onClick={() => setView("war")}>War Room</button>
-          <button className={view === "ledger" ? "on" : ""} onClick={() => setView("ledger")}>
-            Ledger{ledger.length > 0 && <span className="tabcount">{ledger.length}</span>}
-          </button>
-          <button className={view === "records" ? "on" : ""} onClick={() => setView("records")}>
-            Records{P.records.length > 0 && <span className="tabcount">{P.records.length}</span>}
-          </button>
-          <button className={view === "settings" ? "on" : ""} onClick={() => { setSettingsDraft(settings); setView("settings"); }}>Settings</button>
-        </div>
+        <button className="kbar" onClick={() => setPalette({ q: "", i: 0 })} title="Search and jump (Ctrl or ⌘ + K)">
+          <Icon name="search" size={16} /><span>Search or jump…</span><kbd>{MOD_KEY}</kbd>
+        </button>
+
+        <nav className="nav" aria-label="Views">
+          <span className="nav-glider" style={{ transform: `translateY(${viewIdx * 40}px)` }} />
+          {VIEWS.map(v => {
+            const n = navBadge(v.id);
+            return (
+              <button key={v.id} className={"nav-item" + (view === v.id ? " on" : "")} onClick={() => go(v.id)} title={v.label} aria-current={view === v.id ? "page" : undefined}>
+                <Icon name={v.icon} />
+                <span className="nav-label">{v.label}</span>
+                {v.id === "inbox" && pendingHandoffs > 0 && <span className="nav-pend" title={`${pendingHandoffs} hand-off${pendingHandoffs === 1 ? "" : "s"} waiting`}>{pendingHandoffs}↳</span>}
+                {n > 0 && <span className={"nav-badge" + (v.id === "inbox" ? " hot" : "")}>{n > 999 ? "999+" : n}</span>}
+              </button>
+            );
+          })}
+        </nav>
 
         {view === "chat" && (
-          <>
+          <div className="toggles">
             <label className="auto">
               <input type="checkbox" checked={autoRelay} onChange={e => setAutoRelay(e.target.checked)} />
-              <span>Auto-relay <em>{autoRelay ? "chaining hand-offs" : "manual"}</em></span>
+              <span>Auto-relay <em>{autoRelay ? "chaining" : "manual"}</em></span>
             </label>
             <label className="auto">
-              <input type="checkbox" checked={multiMode} onChange={e => { setMultiMode(e.target.checked); if (e.target.checked && multiTargets.size === 0) setMultiTargets(new Set([activeId])); }} />
+              <input type="checkbox" checked={multiMode} onChange={e => toggleMulti(e.target.checked)} />
               <span>Multi-send <em>{multiMode ? `${multiTargets.size} selected` : "one at a time"}</em></span>
             </label>
-          </>
+          </div>
         )}
 
         <div className="roster">
@@ -984,17 +1307,14 @@ export default function App() {
               <div className="pod-name">{g.pod}</div>
               {g.list.map(e => {
                 const count = threads[e.id]?.length || 0;
-                const un = feed.filter(f => f.empId === e.id && !f.read).length;
+                const un = unreadOf(e.id);
                 const picked = multiMode && multiTargets.has(e.id);
                 return (
                   <button key={e.id}
                     className={"emp" + (view === "chat" && !multiMode && e.id === activeId ? " on" : "") + (picked ? " picked" : "")}
-                    style={{ "--a": e.accent }}
-                    onClick={() => {
-                      if (multiMode) setMultiTargets(p => { const n = new Set(p); n.has(e.id) ? n.delete(e.id) : n.add(e.id); return n; });
-                      else { setActiveId(e.id); setView("chat"); }
-                    }}>
-                    <span className={"led" + (picked ? " check" : "")} />
+                    style={{ "--a": e.accent }} title={`${e.name} — ${e.title}`}
+                    onClick={() => pickWorker(e.id)}>
+                    <span className="emp-av"><Avatar emp={e} size={32} />{picked && <i className="pick-tick" />}{!picked && un > 0 && <i className="av-dot" />}</span>
                     <span className="emp-main">
                       <span className="emp-name">{first(e.name)} {e.name.split(" ").slice(-1)}</span>
                       <span className="emp-role">{e.title}</span>
@@ -1013,15 +1333,25 @@ export default function App() {
             <button className="exp" onClick={exportBackup}>Export backup</button>
             <button className="exp" onClick={() => fileRef.current && fileRef.current.click()} disabled={locked}>Restore</button>
           </div>
-          {settings.syncCode && settings.syncCode.length >= 12 && <button className="exp sync" onClick={syncNow} disabled={locked || syncing}>{syncing ? "Syncing…" : "Sync devices"}</button>}
+          {canSync && <button className="exp sync" onClick={syncNow} disabled={locked || syncing}>{syncing ? "Syncing…" : "Sync devices"}</button>}
           <div className="safety-note">Nothing is ever deleted. GT console v1–v3 records kept intact. {inClaude ? "Saving in Claude." : "Saving in this browser."}</div>
         </div>
       </aside>
 
       {/* MAIN */}
       <main className="main">
-        {dataNote && <div className="note-bar"><span>{dataNote}</span><button onClick={() => setDataNote("")}>×</button></div>}
+        {/* phone top bar: brand, project switcher, search/actions */}
+        <div className="m-top">
+          <button className="m-brand" onClick={() => setEntered(false)} aria-label="Back to the landing screen"><Mark size={32} id="mtop" /></button>
+          <select value={pid} onChange={e => switchProject(e.target.value)} disabled={locked} aria-label="Switch project">
+            {data.projectOrder.map(id => <option key={id} value={id}>{data.projects[id].name}</option>)}
+          </select>
+          <button className="m-act" onClick={() => setPalette({ q: "", i: 0 })} aria-label="Search, projects and actions"><Icon name="search" size={18} /></button>
+        </div>
 
+        {dataNote && <div className="note-bar"><span>{dataNote}</span><button onClick={() => setDataNote("")} aria-label="Dismiss">×</button></div>}
+
+        <div className="view" key={view}>
         {/* ── CHAT ── */}
         {view === "chat" && (
           <>
@@ -1037,6 +1367,7 @@ export default function App() {
                 </>
               ) : (
                 <>
+                  <Avatar emp={active} size={44} ring />
                   <div className="head-left">
                     <div className="head-name">{active.name}</div>
                     <div className="head-role">{active.title} · <span>{P.name}</span></div>
@@ -1049,9 +1380,26 @@ export default function App() {
               )}
             </header>
 
-            <div className="scroll" ref={scrollRef}>
+            {/* phone: toggles + the team as a swipeable rail (the sidebar is hidden there) */}
+            <div className="m-rail">
+              <button className={"chip-t" + (autoRelay ? " on" : "")} onClick={() => setAutoRelay(v => !v)} aria-pressed={autoRelay}>Auto-relay</button>
+              <button className={"chip-t" + (multiMode ? " on" : "")} onClick={() => toggleMulti(!multiMode)} aria-pressed={multiMode}>Multi-send{multiMode ? ` · ${multiTargets.size}` : ""}</button>
+              <span className="rail-sep" />
+              {EMPLOYEES.map(e => {
+                const picked = multiMode && multiTargets.has(e.id);
+                return (
+                  <button key={e.id} className={"rail-av" + (!multiMode && e.id === activeId ? " on" : "") + (picked ? " picked" : "")} style={{ "--a": e.accent }} onClick={() => pickWorker(e.id)}>
+                    <span className="emp-av"><Avatar emp={e} size={38} />{picked && <i className="pick-tick" />}{!picked && unreadOf(e.id) > 0 && <i className="av-dot" />}{isBusy(e.id) && <i className="av-busy" />}</span>
+                    <span className="rail-name">{first(e.name)}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="scroll" ref={scrollRef} key={multiMode ? "multi" : activeId}>
               {(threads[activeId] || []).length === 0 && !multiMode && (
                 <div className="empty">
+                  <div className="empty-av"><Avatar emp={active} size={64} ring /></div>
                   <div className="empty-name">{first(active.name)} is on the line.</div>
                   <div className="empty-role">{active.title} · working on {P.name}</div>
                   <p>Ask anything in their lane — {active.owns.charAt(0).toLowerCase() + active.owns.slice(1)} {autoRelay ? "Hand-offs chain automatically." : "Hand-offs wait for you to press Continue."}</p>
@@ -1074,6 +1422,7 @@ export default function App() {
                 if (m.role === "user") return <div key={m.mid} className="row right"><div className="bubble you">{m.text}</div></div>;
                 return (
                   <div key={m.mid} className="row left">
+                    <span className="row-av"><Avatar emp={active} size={30} /></span>
                     <div className={"bubble emp-b" + (m.isError ? " err" : "")} style={{ "--a": active.accent }}>
                       {!m.isError && <div className="who">{first(active.name)}</div>}
                       {m.isError && <div className="who err-who">link failed · {m.errCode}</div>}
@@ -1097,7 +1446,15 @@ export default function App() {
                   </div>
                 );
               })}
-              {!multiMode && isBusy(activeId) && <div className="row left"><div className="bubble emp-b typing" style={{ "--a": active.accent }}><span className="dot" /><span className="dot" /><span className="dot" /></div></div>}
+              {!multiMode && isBusy(activeId) && (
+                <div className="row left">
+                  <span className="row-av"><Avatar emp={active} size={30} /></span>
+                  <div className="bubble emp-b typing" style={{ "--a": active.accent }} role="status" aria-label={`${first(active.name)} is writing`}>
+                    <div className="who">{first(active.name)} is writing</div>
+                    <span className="shim" /><span className="shim" /><span className="shim" />
+                  </div>
+                </div>
+              )}
               {anyBusy && !isBusy(activeId) && <div className="elsewhere">{[...busy].map(b => first(byId[b].name)).join(", ")} responding…</div>}
             </div>
 
@@ -1139,7 +1496,7 @@ export default function App() {
                 return (
                   <div key={f.id} className={"inbox-card" + (f.read ? "" : " unread")} style={{ "--a": e.accent }}>
                     <div className="ic-head">
-                      <span className="ic-led" />
+                      <Avatar emp={e} size={26} />
                       <span className="ic-name">{e.name}</span>
                       <span className="ic-role">{e.title}</span>
                       <span className={"ic-src src-" + f.source}>{f.source}</span>
@@ -1192,8 +1549,8 @@ export default function App() {
                     const t = warTakes[e.id];
                     return (
                       <div key={e.id} className="take" style={{ "--a": e.accent }}>
-                        <div className="take-h"><span className="take-name">{first(e.name)}</span><span className="take-role">{e.title}</span></div>
-                        {t.status === "pending" && <div className="take-body pending"><span className="dot" /><span className="dot" /><span className="dot" /></div>}
+                        <div className="take-h"><Avatar emp={e} size={26} /><span className="take-name">{first(e.name)}</span><span className="take-role">{e.title}</span></div>
+                        {t.status === "pending" && <div className="take-body typing" role="status" aria-label={`${first(e.name)} is writing`}><span className="shim" /><span className="shim" /></div>}
                         {t.status === "err" && (
                           <div className="take-body err">
                             Link failed ({t.code || "?"}).
@@ -1246,6 +1603,7 @@ export default function App() {
                 {ledger.filter(e => e.gates.levi && e.gates.jonas).length} fully gated ·{" "}
                 {ledger.filter(e => !e.gates.levi || !e.gates.jonas).length} partial
               </div>
+              <button className="clear go-exp" onClick={downloadAllBuilds} title="Every signed-off build on this project as one Markdown file">All builds</button>
               <button className="clear go-exp" onClick={exportLedgerMarkdown}>Export Markdown</button>
             </header>
             <div className="scroll" ref={scrollRef}>
@@ -1273,7 +1631,7 @@ export default function App() {
                         <span className="led-date">{day(e.at)}</span>
                       </div>
                       <div className="led-meta">
-                        <span className="led-owner"><span className="ic-led" /> {o ? o.name : e.empId}</span>
+                        <span className="led-owner">{o ? <Avatar emp={o} size={22} /> : <span className="ic-led" />} {o ? o.name : e.empId}</span>
                         <span className={"gate-pill" + (e.gates.levi ? " ok" : "")}>{e.gates.levi ? "Crypto ✓" : "Crypto —"}</span>
                         <span className={"gate-pill" + (e.gates.jonas ? " ok" : "")}>{e.gates.jonas ? "QA ✓" : "QA —"}</span>
                         {corrected && <span className="gate-pill fix">corrected · original kept</span>}
@@ -1287,6 +1645,8 @@ export default function App() {
                         </details>
                       )}
                       <div className="ic-foot">
+                        <button className="ic-btn build" onClick={() => copyBuild(e)} title="Copy this build as Markdown">Copy build</button>
+                        <button className="ic-btn build" onClick={() => downloadBuild(e)} title="Download this build as a .md file">Download</button>
                         <button className="ic-btn ghost" onClick={() => { setActiveId(e.empId); setView("chat"); setMultiMode(false); }}>Open {o ? first(o.name) : "thread"}</button>
                         <button className="ic-btn ghost" onClick={() => setCorrecting({ kind: "ledger", pid, id: e.id, text: ledgerDecision(e), notes: ledgerNotes(e), note: "", original: e.decision })}>Correct</button>
                       </div>
@@ -1335,7 +1695,7 @@ export default function App() {
                 return (
                   <div key={r._pid + r.id} className={"inbox-card rec-card" + (r.empId === "you" ? " op" : "")} style={{ "--a": e ? e.accent : "#8A90A6" }}>
                     <div className="ic-head">
-                      <span className="ic-led" />
+                      {e ? <Avatar emp={e} size={26} /> : <span className="ic-led" />}
                       <span className="ic-name">{whoName(r.empId)}</span>
                       {e && <span className="ic-role">{e.title}</span>}
                       <span className={"ic-src src-" + r.source}>{SOURCE_LABEL[r.source] || r.source}{r.via && r.empId === "you" ? ` · ${r.via}` : ""}</span>
@@ -1410,6 +1770,7 @@ export default function App() {
               <div className="set-card">
                 <div className="set-h">Backup &amp; restore</div>
                 <p className="set-p">Export saves every project to a file. Restore loads a Cali Valley Bots backup, a project record JSON, or an old GT console backup and merges it in — nothing on this device is removed.</p>
+                {exportDue && <div className="nudge">{data.lastExportAt ? `Last backup ${day(data.lastExportAt)}.` : "No backup yet."} Export one so your records survive a cleared browser.</div>}
                 <div className="set-row">
                   <button className="mf go" onClick={exportBackup}>Export full backup</button>
                   <button className="mf ghost" onClick={() => fileRef.current && fileRef.current.click()} disabled={locked}>Restore from file</button>
@@ -1419,6 +1780,8 @@ export default function App() {
             </div>
           </>
         )}
+
+        </div>
 
         {/* ── SIGN-OFF MODAL ── */}
         {signOff && byId[signOff.empId] && (
@@ -1529,6 +1892,59 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* phone: floating tab bar, the pill slides to the active tab */}
+      <nav className="m-tabs" aria-label="Views">
+        <span className="m-pill" style={{ transform: `translateX(${viewIdx * 100}%)` }} />
+        {VIEWS.map(v => {
+          const n = v.id === "inbox" ? unread : 0;
+          return (
+            <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => go(v.id)} aria-current={view === v.id ? "page" : undefined}>
+              <Icon name={v.icon} size={20} />
+              <span>{v.id === "war" ? "War" : v.label}</span>
+              {n > 0 && <i className="m-badge">{n > 99 ? "99+" : n}</i>}
+              {v.id === "inbox" && n === 0 && pendingHandoffs > 0 && <i className="m-badge pend" />}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* ── COMMAND PALETTE (Ctrl/⌘ + K) ── */}
+      {palette && (
+        <div className="pal-wrap" onMouseDown={ev => { if (ev.target === ev.currentTarget) setPalette(null); }}>
+          <div className="pal" role="dialog" aria-modal="true" aria-label="Search and jump">
+            <div className="pal-in">
+              <Icon name="search" size={18} />
+              <input autoFocus value={palette.q} placeholder="Jump to a worker, project or view…" aria-label="Search"
+                onChange={ev => { const q = ev.target.value; setPalette({ q, i: 0 }); }}
+                onKeyDown={ev => {
+                  if (ev.key === "ArrowDown") { ev.preventDefault(); movePalette(1); }
+                  else if (ev.key === "ArrowUp") { ev.preventDefault(); movePalette(-1); }
+                  else if (ev.key === "Enter") { ev.preventDefault(); runPalette(paletteShown[Math.min(palette.i, paletteShown.length - 1)]); }
+                }} />
+              <kbd>esc</kbd>
+            </div>
+            <div className="pal-list" ref={paletteRef}>
+              {paletteShown.length === 0 && <div className="pal-empty">Nothing matches “{palette.q}”.</div>}
+              {paletteShown.flatMap((it, i) => {
+                const rows = [];
+                if (i === 0 || paletteShown[i - 1].group !== it.group) rows.push(<div key={"g-" + it.group} className="pal-group">{it.group}</div>);
+                rows.push(
+                  <button key={it.k} data-i={i} className={"pal-item" + (i === Math.min(palette.i, paletteShown.length - 1) ? " on" : "")}
+                    style={it.emp ? { "--a": it.emp.accent } : undefined}
+                    onMouseMove={() => { if (palette.i !== i) setPalette(pl => pl && { ...pl, i }); }} onClick={() => runPalette(it)}>
+                    <span className="pal-ico">{it.emp ? <Avatar emp={it.emp} size={26} /> : it.proj ? <span className="pal-proj">{it.label.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "P"}</span> : <Icon name={it.icon || "spark"} size={17} />}</span>
+                    <span className="pal-label">{it.label}</span>
+                    <span className="pal-hint">{it.hint}</span>
+                  </button>
+                );
+                return rows;
+              })}
+            </div>
+            <div className="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1551,222 +1967,470 @@ function starters(id, name) {
 }
 
 const CSS = `
-:root{--ink:#0F1119;--panel:#171A26;--panel2:#1E2231;--hair:rgba(236,231,218,.10);
---text:#ECE7DA;--muted:#8A90A6;--signal:#E8B04B;--gate:#C86A9E;--cool:#5FBBCB;--green:#89C08A;}
-*{box-sizing:border-box;}
-.gt-root{display:flex;height:100vh;min-height:560px;color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;
-background:radial-gradient(1000px 500px at 8% -8%,rgba(232,176,75,.06),transparent 60%),var(--ink);}
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+/* ── tokens: deep night navy · sunset gold · coral · teal · glass ── */
+.gt-root{
+  --night:#060917;--ink:#0B1026;--navy:#131A3C;--navy2:#1A2350;
+  --panel:rgba(160,178,255,.055);--panel2:rgba(160,178,255,.095);--hair:rgba(190,205,255,.13);--hair2:rgba(190,205,255,.24);
+  --text:#EEF0FA;--muted:#8F98BA;
+  --gold:#F4B860;--gold2:#FFD98A;--coral:#F2785C;--teal:#4FD1C5;--violet:#9B8CE0;
+  --signal:var(--gold);--gate:var(--coral);--cool:var(--teal);--green:#7FD6A8;
+  --display:'Bricolage Grotesque','Space Grotesk',system-ui,sans-serif;
+  --body:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  --ease:cubic-bezier(.2,.7,.2,1);
+  --glass:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.025));
+  --lift:0 14px 34px -16px rgba(0,0,0,.7);
+}
+.gt-root,.gt-root *{box-sizing:border-box;}
+.gt-root{display:flex;height:100vh;height:100dvh;min-height:520px;color:var(--text);font-family:var(--body);overflow:hidden;position:relative;
+  background:
+    radial-gradient(900px 520px at -6% -12%,rgba(244,184,96,.13),transparent 62%),
+    radial-gradient(760px 520px at 108% 112%,rgba(242,120,92,.11),transparent 60%),
+    radial-gradient(620px 420px at 64% -14%,rgba(79,209,197,.07),transparent 60%),
+    linear-gradient(180deg,#0B1026 0%,#070B1D 100%);}
 .gt-root button{font-family:inherit;cursor:pointer;}
-.side{width:284px;flex:none;border-right:1px solid var(--hair);display:flex;flex-direction:column;background:linear-gradient(180deg,rgba(30,34,49,.6),transparent);}
-.brand{padding:17px 18px 9px;}
-.brand-title{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:21px;letter-spacing:-.01em;}
-.brand-title span{color:var(--muted);font-weight:500;font-size:13.5px;}
-.brand-sub{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--signal);margin-top:3px;}
-.viewtabs{display:flex;gap:5px;padding:2px 14px 10px;}
-.viewtabs button{flex:1;position:relative;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--hair);border-radius:8px;padding:8px 0;}
-.viewtabs button.on{color:#1b1608;background:var(--signal);border-color:var(--signal);font-weight:600;}
-.tabdot{position:absolute;top:-5px;right:-4px;background:var(--gate);color:#fff;font-size:9.5px;font-weight:700;border-radius:999px;padding:1px 5px;min-width:16px;}
-.auto{display:flex;align-items:center;gap:9px;margin:0 14px 8px;padding:8px 10px;border:1px solid var(--hair);border-radius:9px;background:var(--panel);font-size:12.5px;user-select:none;}
-.auto input{accent-color:var(--signal);width:15px;height:15px;}
-.auto em{display:block;color:var(--muted);font-style:normal;font-size:10.5px;font-family:'IBM Plex Mono',monospace;}
-.roster{flex:1;overflow-y:auto;padding:2px 10px 10px;}
-.pod-group{margin-bottom:11px;}
-.pod-name{font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);padding:4px 8px;}
-.emp{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid transparent;background:transparent;color:var(--text);border-radius:9px;padding:8px 9px;margin-bottom:2px;transition:.12s;}
-.emp:hover{background:var(--panel);}
-.emp.on{background:var(--panel2);border-color:color-mix(in srgb,var(--a) 40%,transparent);}
-.emp.picked{background:color-mix(in srgb,var(--a) 10%,var(--panel));border-color:color-mix(in srgb,var(--a) 55%,transparent);}
-.led{width:8px;height:8px;border-radius:50%;flex:none;background:var(--a);box-shadow:0 0 8px 1px color-mix(in srgb,var(--a) 60%,transparent);}
-.led.check{width:11px;height:11px;border-radius:3px;}
+.gt-root button:disabled{cursor:not-allowed;}
+.gt-root :focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:8px;}
+.gt-root input:focus-visible,.gt-root textarea:focus-visible{outline:none;}
+.gt-root input[type=checkbox]:focus-visible{outline:2px solid var(--gold);}
+.gt-root select{background-color:var(--navy);color:var(--text);}
+.gt-root option{background:var(--navy);color:var(--text);}
+.gt-root ::selection{background:rgba(244,184,96,.35);}
+.gt-root ::-webkit-scrollbar{width:10px;height:10px;}
+.gt-root ::-webkit-scrollbar-thumb{background:rgba(190,205,255,.16);border-radius:999px;border:3px solid transparent;background-clip:padding-box;}
+.gt-root ::-webkit-scrollbar-thumb:hover{background:rgba(190,205,255,.3);background-clip:padding-box;border:3px solid transparent;}
+.gt-root kbd{font-family:var(--mono);font-size:10px;color:var(--muted);background:rgba(190,205,255,.09);border:1px solid var(--hair);border-bottom-width:2px;border-radius:5px;padding:1px 5px;line-height:1.5;}
+.gt-root.app{animation:studioIn .5s var(--ease) both;}
+@keyframes studioIn{from{opacity:0;}to{opacity:1;}}
+.loading{margin:auto;display:flex;flex-direction:column;align-items:center;gap:14px;color:var(--muted);font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;}
+
+/* ── brand ── */
+.mark{flex:none;display:block;filter:drop-shadow(0 6px 14px rgba(242,120,92,.28));}
+.wordmark{display:flex;align-items:center;gap:11px;text-align:left;}
+.wm-top{font-family:var(--display);font-weight:700;letter-spacing:-.022em;line-height:1.05;color:var(--text);white-space:nowrap;}
+.wm-accent{background:linear-gradient(92deg,var(--gold2),var(--gold) 45%,var(--coral));-webkit-background-clip:text;background-clip:text;color:transparent;}
+.wm-sub{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-top:4px;}
+.avatar{flex:none;display:block;border-radius:31%;}
+.avatar.ringed{box-shadow:0 0 0 1px color-mix(in srgb,var(--a) 45%,transparent),0 8px 22px -8px color-mix(in srgb,var(--a) 70%,transparent);}
+
+/* ── landing screen ── */
+.hero{position:relative;flex:1;min-width:0;overflow:hidden;isolation:isolate;}
+.hero-sky{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:#050817;}
+.sky-grad{position:absolute;inset:0;background:linear-gradient(180deg,#050817 0%,#0A0F2E 22%,#19154C 40%,#44215F 54%,#93375F 64%,#E0654F 72%,#F4A657 79%,#FFD98A 86%,#FFD98A 100%);background-size:100% 128%;background-position:50% 0%;animation:skyDrift 18s ease-in-out infinite alternate;}
+@keyframes skyDrift{from{background-position:50% 0%;}to{background-position:50% 100%;}}
+.sky-stars{position:absolute;inset:0 0 45% 0;opacity:.75;animation:twinkle 5s ease-in-out infinite alternate;
+  background-image:radial-gradient(1.4px 1.4px at 8% 18%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 19% 46%,#cfe 50%,transparent 51%),radial-gradient(1.6px 1.6px at 31% 12%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 44% 30%,#fff 50%,transparent 51%),radial-gradient(1.3px 1.3px at 57% 9%,#ffe 50%,transparent 51%),radial-gradient(1px 1px at 66% 38%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 78% 16%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 88% 44%,#cfe 50%,transparent 51%),radial-gradient(1.2px 1.2px at 94% 8%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 4% 58%,#fff 50%,transparent 51%),radial-gradient(1.1px 1.1px at 37% 60%,#ffe 50%,transparent 51%),radial-gradient(1px 1px at 72% 62%,#fff 50%,transparent 51%);}
+@keyframes twinkle{from{opacity:.45;}to{opacity:.9;}}
+.sky-glow{position:absolute;border-radius:50%;filter:blur(70px);opacity:.5;}
+.sky-glow.g1{width:44vw;height:44vw;left:-12vw;top:18%;background:rgba(79,209,197,.34);animation:drift1 21s ease-in-out infinite alternate;}
+.sky-glow.g2{width:40vw;height:40vw;right:-10vw;top:6%;background:rgba(155,140,224,.32);animation:drift2 26s ease-in-out infinite alternate;}
+@keyframes drift1{to{transform:translate(9vw,-6vh) scale(1.12);}}
+@keyframes drift2{to{transform:translate(-8vw,8vh) scale(.92);}}
+.sky-sun{position:absolute;left:76%;bottom:17vh;width:min(54vh,34vw);aspect-ratio:1;border-radius:50%;transform:translateX(-50%);
+  background:radial-gradient(circle,#FFF4CF 0%,#FFDF98 24%,#F7BE68 44%,rgba(244,150,92,.72) 58%,rgba(240,128,96,.28) 66%,rgba(240,128,96,0) 73%);
+  box-shadow:0 0 120px 40px rgba(244,184,96,.3);animation:sunBreathe 9s ease-in-out infinite alternate;}
+@keyframes sunBreathe{from{transform:translateX(-50%) translateY(10px) scale(.97);}to{transform:translateX(-50%) translateY(-8px) scale(1.03);}}
+.sky-ridge{position:absolute;left:0;right:0;bottom:0;width:100%;height:36vh;min-height:190px;display:block;}
+.ridge-trace{stroke-opacity:.5;}
+.ridge-signal{stroke-dasharray:5 95;stroke-dashoffset:100;animation:signal 7s linear infinite;filter:drop-shadow(0 0 6px #FFD98A);}
+@keyframes signal{to{stroke-dashoffset:0;}}
+.ridge-node{position:absolute;width:9px;height:9px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px rgba(79,209,197,.22),0 0 16px 2px rgba(79,209,197,.8);animation:nodePulse 2.8s ease-in-out infinite;}
+.ridge-node.n1{left:22.08%;bottom:calc(max(36vh,190px) * .45);margin:-4px;}
+.ridge-node.n2{left:55%;bottom:calc(max(36vh,190px) * .475);margin:-4px;animation-delay:.9s;}
+.ridge-node.n3{left:89.17%;bottom:calc(max(36vh,190px) * .3625);margin:-4px;animation-delay:1.7s;}
+@keyframes nodePulse{0%,100%{transform:scale(1);opacity:.85;}50%{transform:scale(1.35);opacity:1;}}
+.hero-inner{position:relative;height:100%;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;padding:34px 22px 30px;}
+.hero-body{margin:auto;width:100%;max-width:1180px;display:flex;flex-direction:column;align-items:flex-start;text-align:left;}
+.hero-body>*{animation:rise .8s var(--ease) both;}
+.hero-body>*:nth-child(2){animation-delay:.08s;}.hero-body>*:nth-child(3){animation-delay:.16s;}.hero-body>*:nth-child(4){animation-delay:.24s;}.hero-body>*:nth-child(5){animation-delay:.32s;}.hero-body>*:nth-child(6){animation-delay:.42s;}
+@keyframes rise{from{opacity:0;transform:translateY(18px);}to{opacity:1;transform:none;}}
+.hero-brand{margin-bottom:clamp(22px,5vh,52px);}
+.hero-h1{font-family:var(--display);font-weight:800;font-size:clamp(38px,6.6vw,96px);line-height:.96;letter-spacing:-.04em;margin:0;max-width:11ch;text-wrap:balance;text-shadow:0 2px 40px rgba(5,8,23,.55);}
+.hero-h1 .grad{display:block;background:linear-gradient(96deg,#FFE7AE 0%,var(--gold) 34%,var(--coral) 68%,#E86A8F 100%);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;padding-bottom:.08em;}
+.hero-p{font-size:clamp(15px,1.7vw,18.5px);line-height:1.55;color:#D6DAF0;max-width:44ch;margin:20px 0 0;text-wrap:pretty;text-shadow:0 1px 18px rgba(5,8,23,.8);}
+.hero-cta{margin-top:28px;display:inline-flex;align-items:center;gap:11px;font-family:var(--display);font-weight:700;font-size:17px;letter-spacing:-.01em;color:#1D1206;border:none;border-radius:999px;padding:16px 28px 16px 30px;
+  background:linear-gradient(180deg,#FFE7AE,var(--gold) 55%,#EE9A4B);box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 18px 44px -12px rgba(244,150,70,.85),0 0 0 6px rgba(255,217,138,.14);transition:transform .2s var(--ease),box-shadow .2s var(--ease);}
+.hero-cta svg{transition:transform .2s var(--ease);}
+.hero-cta:hover{transform:translateY(-2px) scale(1.02);box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 24px 54px -12px rgba(244,150,70,1),0 0 0 9px rgba(255,217,138,.18);}
+.hero-cta:hover svg{transform:translateX(4px);}
+.hero-cta:active{transform:translateY(0) scale(.99);}
+.hero-meta{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px 12px;margin-top:18px;font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:#C9CEE8;text-shadow:0 1px 12px rgba(5,8,23,.9);}
+.hero-meta b{color:#fff;font-weight:600;}
+.dotsep{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.6;}
+.hero-roster{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:10px 10px;margin-top:clamp(26px,6vh,58px);}
+.float-card{display:flex;align-items:center;gap:10px;padding:8px 15px 8px 8px;border-radius:17px;text-align:left;
+  background:linear-gradient(180deg,rgba(13,18,48,.62),rgba(9,13,36,.5));border:1px solid color-mix(in srgb,var(--a) 34%,rgba(190,205,255,.16));
+  -webkit-backdrop-filter:blur(14px) saturate(150%);backdrop-filter:blur(14px) saturate(150%);box-shadow:0 12px 30px -14px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.08);
+  animation:bob 6.5s ease-in-out var(--d) infinite alternate;}
+@keyframes bob{from{transform:translateY(5px) rotate(calc(var(--r) * -1));}to{transform:translateY(-7px) rotate(var(--r));}}
+.fc-name{font-family:var(--display);font-weight:700;font-size:14px;letter-spacing:-.01em;line-height:1.15;}
+.fc-role{font-size:11px;color:color-mix(in srgb,var(--a) 62%,#DDE2F7);margin-top:1px;white-space:nowrap;}
+
+/* ── glass sidebar ── */
+.side{width:292px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--hair);min-height:0;
+  background:linear-gradient(180deg,rgba(22,30,68,.62),rgba(9,13,32,.66));-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%);
+  box-shadow:inset -1px 0 0 rgba(255,255,255,.03);transition:width .28s var(--ease);}
+.side-top{display:flex;align-items:center;gap:8px;padding:16px 14px 12px 16px;}
+.brand-btn{flex:1;min-width:0;background:none;border:none;padding:0;color:inherit;border-radius:12px;}
+.collapse-btn{flex:none;width:28px;height:28px;display:grid;place-items:center;color:var(--muted);background:var(--panel);border:1px solid var(--hair);border-radius:9px;transition:color .15s,border-color .15s,background .15s;}
+.collapse-btn:hover{color:var(--text);border-color:var(--hair2);background:var(--panel2);}
+.proj{margin:0 14px 10px;padding:10px 10px 10px;border:1px solid var(--hair);border-radius:13px;background:var(--glass);box-shadow:inset 0 1px 0 rgba(255,255,255,.05);}
+.proj-h{font-family:var(--mono);font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--gold);margin-bottom:7px;}
+.proj-row{display:flex;gap:5px;}
+.proj-row select{flex:1;min-width:0;border:1px solid var(--hair);border-radius:8px;padding:7px 7px;font-family:inherit;font-size:12.5px;font-weight:500;outline:none;}
+.proj-btn{flex:none;font-size:11px;color:var(--muted);background:transparent;border:1px solid var(--hair);border-radius:8px;padding:5px 8px;transition:color .15s,border-color .15s;}
+.proj-btn:hover:not(:disabled){color:var(--gold);border-color:var(--gold);}
+.proj-btn:disabled,.exp:disabled{opacity:.4;}
+.proj-mini{display:none;width:40px;height:40px;margin:0 auto;font-family:var(--display);font-weight:700;font-size:13px;color:var(--gold);background:var(--glass);border:1px solid var(--hair);border-radius:12px;}
+.kbar{display:flex;align-items:center;gap:9px;margin:0 14px 8px;padding:7px 11px;color:var(--muted);font-size:12.5px;background:rgba(6,9,23,.42);border:1px solid var(--hair);border-radius:11px;transition:border-color .15s,color .15s;}
+.kbar span{flex:1;text-align:left;}
+.kbar:hover{border-color:var(--hair2);color:var(--text);}
+.nav{position:relative;display:flex;flex-direction:column;gap:2px;padding:0 10px 10px;}
+.nav-glider{position:absolute;left:10px;right:10px;top:0;height:38px;border-radius:11px;pointer-events:none;
+  background:linear-gradient(90deg,rgba(244,184,96,.2),rgba(242,120,92,.07));border:1px solid rgba(244,184,96,.34);box-shadow:inset 3px 0 0 var(--gold),0 8px 22px -14px rgba(244,184,96,.9);transition:transform .34s cubic-bezier(.3,1.25,.5,1);}
+.nav-item{position:relative;display:flex;align-items:center;gap:11px;height:38px;padding:0 11px 0 13px;text-align:left;color:var(--muted);font-size:13.5px;font-weight:500;background:none;border:none;border-radius:11px;transition:color .15s,background .15s;}
+.nav-item:hover{color:var(--text);background:rgba(190,205,255,.05);}
+.nav-item.on{color:var(--text);background:none;}
+.nav-item.on .nav-ico{color:var(--gold);}
+.nav-ico{flex:none;display:block;}
+.nav-label{flex:1;white-space:nowrap;}
+.nav-badge{font-family:var(--mono);font-size:10px;color:var(--muted);background:rgba(190,205,255,.08);border:1px solid var(--hair);border-radius:999px;padding:1px 7px;}
+.nav-badge.hot{color:#200B05;background:var(--coral);border-color:var(--coral);font-weight:600;box-shadow:0 0 14px -2px var(--coral);}
+.nav-pend{font-family:var(--mono);font-size:10px;color:var(--teal);border:1px solid rgba(79,209,197,.4);border-radius:999px;padding:1px 6px;}
+.toggles{display:flex;gap:6px;padding:0 14px 6px;}
+.auto{flex:1;min-width:0;display:flex;align-items:center;gap:8px;margin:0;padding:7px 9px;border:1px solid var(--hair);border-radius:11px;background:var(--panel);font-size:12.5px;user-select:none;cursor:pointer;transition:border-color .15s;}
+.auto:hover{border-color:var(--hair2);}
+.auto input{accent-color:var(--gold);width:15px;height:15px;}
+.auto em{display:block;color:var(--muted);font-style:normal;font-size:9.5px;font-family:var(--mono);white-space:nowrap;}
+.roster{flex:1;min-height:0;overflow-y:auto;padding:4px 10px 10px;}
+.pod-group{margin-bottom:10px;}
+.pod-name{font-family:var(--mono);font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);padding:5px 8px;}
+.emp{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid transparent;background:transparent;color:var(--text);border-radius:12px;padding:6px 8px 6px 6px;margin-bottom:2px;transition:background .15s,border-color .15s,transform .18s var(--ease);}
+.emp:hover{background:rgba(190,205,255,.055);transform:translateX(2px);}
+.emp.on{background:linear-gradient(90deg,color-mix(in srgb,var(--a) 16%,transparent),transparent 85%);border-color:color-mix(in srgb,var(--a) 38%,transparent);}
+.emp.picked{background:color-mix(in srgb,var(--a) 12%,transparent);border-color:color-mix(in srgb,var(--a) 55%,transparent);}
+.emp-av{position:relative;flex:none;display:block;}
+.pick-tick{position:absolute;right:-4px;bottom:-4px;width:15px;height:15px;border-radius:50%;background:var(--a);border:2px solid var(--ink);}
+.pick-tick::after{content:"";position:absolute;left:3.4px;top:1.4px;width:3px;height:6px;border:solid #0B1026;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);}
+.av-dot{position:absolute;right:-3px;top:-3px;width:10px;height:10px;border-radius:50%;background:var(--coral);border:2px solid var(--ink);box-shadow:0 0 8px var(--coral);}
+.av-busy{position:absolute;inset:-4px;border-radius:38%;border:2px solid transparent;border-top-color:var(--a);animation:spin .8s linear infinite;}
 .emp-main{flex:1;min-width:0;}
-.emp-name{display:block;font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:13.5px;}
+.emp-name{display:block;font-family:var(--display);font-weight:600;font-size:13.5px;letter-spacing:-.005em;}
 .emp-role{display:block;font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.badge{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--muted);background:var(--panel);border:1px solid var(--hair);border-radius:999px;padding:1px 7px;}
-.badge.hot{color:#1b1608;background:var(--a);border-color:var(--a);font-weight:700;}
+.badge{font-family:var(--mono);font-size:10px;color:var(--muted);background:rgba(190,205,255,.07);border:1px solid var(--hair);border-radius:999px;padding:1px 7px;}
+.badge.hot{color:#0B1026;background:var(--a);border-color:var(--a);font-weight:600;}
 .mini-busy{width:14px;height:14px;border-radius:50%;border:2px solid var(--hair);border-top-color:var(--a);animation:spin .7s linear infinite;}
 @keyframes spin{to{transform:rotate(360deg);}}
 .safety{border-top:1px solid var(--hair);padding:11px 14px 13px;}
-.exp{width:100%;font-size:12px;color:var(--text);background:var(--panel);border:1px solid var(--hair);border-radius:8px;padding:9px 0;}
-.exp:hover{border-color:var(--green);color:var(--green);}
-.safety-note{font-size:10px;color:var(--muted);margin-top:7px;line-height:1.4;font-family:'IBM Plex Mono',monospace;}
-.main{flex:1;display:flex;flex-direction:column;min-width:0;}
-.note-bar{display:flex;align-items:center;gap:10px;background:rgba(137,192,138,.09);border-bottom:1px solid rgba(137,192,138,.25);color:var(--green);font-size:12px;padding:8px 18px;}
+.safety-row{display:flex;gap:6px;}
+.exp{width:100%;font-size:12px;color:var(--text);background:var(--panel);border:1px solid var(--hair);border-radius:9px;padding:9px 0;transition:color .15s,border-color .15s,background .15s;}
+.exp:hover:not(:disabled){border-color:var(--teal);color:var(--teal);background:rgba(79,209,197,.07);}
+.exp.sync{margin-top:6px;}
+.safety-note{font-size:10px;color:var(--muted);margin-top:8px;line-height:1.45;font-family:var(--mono);}
+.nudge{font-size:11px;color:var(--gold2);background:rgba(244,184,96,.08);border:1px solid rgba(244,184,96,.32);border-radius:9px;padding:7px 9px;margin-bottom:8px;line-height:1.4;}
+
+/* collapsed sidebar: icons and avatars only */
+.nav-min .side{width:76px;}
+.nav-min .side-top{flex-direction:column;padding:14px 0 10px;gap:10px;}
+.nav-min .brand-btn{flex:none;}
+.nav-min .proj{margin:0 0 10px;padding:0;border:none;background:none;box-shadow:none;}
+.nav-min .proj-h,.nav-min .proj-row{display:none;}
+.nav-min .proj-mini{display:block;}
+.nav-min .kbar{margin:0 auto 10px;width:40px;height:40px;padding:0;justify-content:center;border-radius:12px;}
+.nav-min .kbar span,.nav-min .kbar kbd,.nav-min .nav-label,.nav-min .toggles,.nav-min .pod-name,.nav-min .emp-main,.nav-min .emp .badge,.nav-min .safety{display:none;}
+.nav-min .nav{padding:0 18px 10px;}
+.nav-min .nav-glider{left:18px;right:18px;}
+.nav-min .nav-item{padding:0;justify-content:center;}
+.nav-min .nav-badge,.nav-min .nav-pend{position:absolute;top:1px;right:-6px;padding:0 5px;font-size:9px;line-height:15px;}
+.nav-min .nav-pend{top:auto;bottom:1px;}
+.nav-min .nav-badge:not(.hot){display:none;}
+.nav-min .roster{padding:4px 0 10px;}
+.nav-min .pod-group{margin:0 16px 8px;padding-top:8px;border-top:1px solid var(--hair);}
+.nav-min .emp{justify-content:center;padding:5px 0;}
+.nav-min .emp:hover{transform:none;}
+.nav-min .emp .mini-busy{position:absolute;margin:26px 0 0 26px;}
+
+/* ── main ── */
+.main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;}
+.m-top,.m-rail,.m-tabs{display:none;}
+.view{flex:1;min-height:0;display:flex;flex-direction:column;animation:viewIn .34s var(--ease) both;}
+@keyframes viewIn{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;}}
+.note-bar{display:flex;align-items:center;gap:10px;background:linear-gradient(90deg,rgba(79,209,197,.14),rgba(79,209,197,.05));border-bottom:1px solid rgba(79,209,197,.28);color:#A9EFE6;font-size:12px;padding:8px 18px;animation:noteIn .3s var(--ease) both;}
+@keyframes noteIn{from{opacity:0;transform:translateY(-6px);}to{opacity:1;transform:none;}}
 .note-bar span{flex:1;}
-.note-bar button{background:none;border:none;color:var(--green);font-size:16px;line-height:1;}
-.head{display:flex;align-items:center;gap:14px;padding:15px 22px;border-bottom:1px solid var(--hair);background:linear-gradient(180deg,var(--panel2),transparent);}
-.head-name{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:18.5px;}
-.head-role{font-size:12px;color:var(--muted);}
+.note-bar button{background:none;border:none;color:inherit;font-size:17px;line-height:1;padding:0 4px;}
+.head{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--hair);position:relative;
+  background:linear-gradient(180deg,rgba(26,35,80,.5),rgba(11,16,38,.22));-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);}
+.head::after{content:"";position:absolute;left:22px;right:22px;bottom:-1px;height:1px;background:linear-gradient(90deg,var(--a),transparent 46%);opacity:.75;}
+.head-left{flex:none;min-width:0;}
+.head-name{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:-.02em;line-height:1.15;}
+.head-role{font-size:12px;color:var(--muted);margin-top:1px;}
 .head-role span{color:var(--a);}
-.head-owns{flex:1;font-size:11.5px;color:var(--muted);border-left:1px solid var(--hair);padding-left:15px;line-height:1.4;}
-.head-owns span{display:block;font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--a);margin-bottom:2px;}
-.clear{flex:none;font-size:11px;color:var(--muted);background:transparent;border:1px solid var(--hair);border-radius:7px;padding:6px 11px;}
-.clear:hover{color:var(--text);border-color:var(--muted);}
+.head-owns{flex:1;min-width:0;font-size:11.5px;color:var(--muted);border-left:1px solid var(--hair);padding-left:15px;line-height:1.4;}
+.head-owns span{display:block;font-family:var(--mono);font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--a);margin-bottom:2px;}
+.clear{flex:none;font-size:11.5px;color:var(--muted);background:rgba(190,205,255,.04);border:1px solid var(--hair);border-radius:9px;padding:7px 12px;transition:color .15s,border-color .15s,background .15s,transform .15s var(--ease);}
+.clear:hover:not(:disabled){color:var(--text);border-color:var(--hair2);transform:translateY(-1px);}
+.clear:disabled{opacity:.4;}
+.go-exp{color:var(--green)!important;border-color:rgba(127,214,168,.4)!important;}
+.go-exp:hover{background:rgba(127,214,168,.09)!important;}
 .chair-sel{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);}
-.chair-sel span{font-family:'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;font-size:9px;}
-.chair-sel select{background:var(--panel);color:var(--text);border:1px solid var(--hair);border-radius:7px;padding:6px 9px;font-family:inherit;font-size:12px;outline:none;}
-.scroll{flex:1;overflow-y:auto;padding:20px 22px 8px;}
+.chair-sel span{font-family:var(--mono);letter-spacing:.12em;text-transform:uppercase;font-size:9px;}
+.chair-sel select{border:1px solid var(--hair);border-radius:9px;padding:7px 9px;font-family:inherit;font-size:12px;outline:none;}
+.scroll{flex:1;min-height:0;overflow-y:auto;padding:22px 22px 10px;animation:fadeIn .26s ease both;}
+@keyframes fadeIn{from{opacity:0;}to{opacity:1;}}
 .empty{max-width:540px;margin:6vh auto 0;text-align:center;color:var(--muted);}
-.empty-name{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:20px;color:var(--text);}
-.empty-role{font-size:12.5px;margin-top:2px;}
-.empty p{font-size:13px;line-height:1.6;margin:14px 0 18px;}
+.empty-av{display:flex;justify-content:center;margin-bottom:16px;}
+.empty-name{font-family:var(--display);font-weight:700;font-size:23px;letter-spacing:-.02em;color:var(--text);}
+.empty-role{font-size:12.5px;margin-top:3px;}
+.empty p{font-size:13.5px;line-height:1.6;margin:14px 0 18px;}
 .empty b{color:var(--text);}
 .starter-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;}
-.starter{font-size:12px;color:var(--text);background:var(--panel);border:1px solid var(--hair);border-radius:999px;padding:7px 13px;}
-.starter:hover{border-color:var(--signal);color:var(--signal);}
-.row{display:flex;margin-bottom:14px;}
-.row.right{justify-content:flex-end;}.row.left{justify-content:flex-start;}
-.bubble{max-width:76%;padding:12px 15px;border-radius:14px;font-size:14px;line-height:1.62;white-space:pre-wrap;word-wrap:break-word;}
-.bubble.you{background:var(--signal);color:#1b1608;border-bottom-right-radius:5px;font-weight:500;}
-.bubble.emp-b{background:var(--panel);border:1px solid var(--hair);border-left:3px solid var(--a);border-bottom-left-radius:5px;}
-.bubble.emp-b.err{border-left-color:var(--gate);color:var(--muted);font-style:italic;}
-.who{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--a);margin-bottom:5px;}
-.relay-out{margin-top:11px;padding-top:10px;border-top:1px dashed color-mix(in srgb,var(--a) 35%,var(--hair));}
-.ro-line{font-size:12px;}.ro-arrow{color:var(--a);margin-right:5px;}.ro-line b{color:var(--a);}
-.ro-brief{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.5;}
-.ro-btn{margin-top:9px;font-size:12px;font-weight:600;color:#1b1608;background:var(--a);border:none;border-radius:8px;padding:7px 13px;}
-.tabcount{margin-left:5px;opacity:.75;font-size:10px;}
-.msg-actions{margin-top:9px;display:flex;gap:7px;}
-.mini-act{font-size:11px;color:var(--muted);background:transparent;border:1px solid var(--hair);border-radius:7px;padding:5px 10px;}
-.mini-act:hover{color:var(--green);border-color:var(--green);}
-.go-exp{color:var(--green)!important;border-color:rgba(137,192,138,.4)!important;}
-.filter.green.on{background:var(--green);border-color:var(--green);}
-.led-card{border:1px solid var(--hair);border-left:3px solid var(--a);border-radius:11px;background:var(--panel);padding:13px 15px;margin-bottom:10px;}
-.led-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
-.led-n{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--green);font-weight:600;}
-.led-title{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:15px;flex:1;}
-.led-date{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--muted);}
-.led-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:8px;}
-.led-owner{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text);}
-.gate-pill{font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--hair);border-radius:999px;padding:3px 9px;color:var(--muted);}
-.gate-pill.ok{color:var(--green);border-color:rgba(137,192,138,.45);background:rgba(137,192,138,.08);}
-.led-dec{font-size:13px;margin-top:9px;line-height:1.55;}
-.led-dec b{color:var(--a);font-weight:600;}
-.led-notes{font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.5;}
-.modal-wrap{position:absolute;inset:0;background:rgba(9,10,15,.72);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:24px;z-index:50;}
-.modal{width:100%;max-width:520px;max-height:90%;overflow-y:auto;background:var(--panel);border:1px solid color-mix(in srgb,var(--a) 35%,var(--hair));border-radius:15px;padding:20px 22px;}
-.modal-h{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px;}
-.modal-title{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:18px;}
-.modal-sub{font-size:12px;color:var(--a);margin-top:2px;}
-.modal-x{margin-left:auto;background:none;border:none;color:var(--muted);font-size:22px;line-height:1;}
-.fld{display:block;margin-bottom:14px;}
-.fld>span{display:block;font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
-.fld>span em{color:var(--a);font-style:normal;letter-spacing:.05em;}
-.fld input,.fld textarea{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--hair);border-radius:9px;padding:10px 12px;font-family:inherit;font-size:13.5px;outline:none;resize:none;}
-.fld input:focus,.fld textarea:focus{border-color:var(--a);}
-.gate-row{display:flex;gap:8px;flex-wrap:wrap;}
-.gate-check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);background:var(--panel2);border:1px solid var(--hair);border-radius:9px;padding:9px 12px;cursor:pointer;}
-.gate-check.on{color:var(--green);border-color:rgba(137,192,138,.45);}
-.gate-check input{accent-color:var(--green);width:15px;height:15px;}
-.gate-hint{font-size:11px;color:var(--muted);margin-top:7px;line-height:1.45;}
-.ev-box{border:1px dashed var(--hair);border-radius:9px;padding:10px 12px;margin-bottom:16px;background:rgba(236,231,218,.02);}
-.ev-h{font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:5px;}
-.ev-body{font-size:11.5px;color:var(--muted);line-height:1.5;max-height:90px;overflow:hidden;}
-.modal-foot{display:flex;gap:9px;justify-content:flex-end;}
-.mf{font-size:13px;border-radius:9px;padding:10px 18px;border:1px solid var(--hair);background:transparent;color:var(--muted);}
-.mf.ghost:hover{color:var(--text);border-color:var(--muted);}
-.mf.go{background:var(--green);color:#0d1a0e;border-color:var(--green);font-weight:600;}
-.mf.go:disabled{opacity:.4;cursor:not-allowed;}
-.main{position:relative;}
-.ro-btn:hover{filter:brightness(1.08);}
-.ro-btn.retry{background:var(--gate);color:#fff;margin-top:10px;}
-.ro-btn.retry:disabled{opacity:.4;cursor:not-allowed;}
-.err-who{color:var(--gate)!important;}
-.take-body.err .ro-btn.retry{display:block;margin-top:8px;font-size:11.5px;padding:6px 11px;}
-.relay-out.done .ro-line{color:var(--muted);}
-.relay-in{display:flex;align-items:center;gap:9px;justify-content:center;margin:4px auto 14px;max-width:82%;font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--cool);background:rgba(95,187,203,.06);border:1px dashed rgba(95,187,203,.35);border-radius:999px;padding:7px 14px;text-align:center;line-height:1.4;}
-.relay-in.bc{color:var(--signal);background:rgba(232,176,75,.06);border-color:rgba(232,176,75,.35);}
-.relay-in.bc .ri-dot{background:var(--signal);}
-.ri-dot{width:6px;height:6px;border-radius:50%;background:var(--cool);flex:none;}
-.typing,.pending{display:flex;gap:5px;align-items:center;}
-.typing .dot,.pending .dot{width:7px;height:7px;border-radius:50%;background:var(--a,var(--muted));opacity:.5;animation:blink 1.2s infinite;}
+.starter{font-size:12.5px;color:var(--text);background:var(--glass);border:1px solid var(--hair);border-radius:999px;padding:8px 14px;transition:color .15s,border-color .15s,transform .18s var(--ease),box-shadow .18s;}
+.starter:hover{border-color:var(--gold);color:var(--gold2);transform:translateY(-2px);box-shadow:0 10px 22px -14px rgba(244,184,96,.9);}
+
+/* chat */
+.row{display:flex;gap:10px;margin-bottom:14px;animation:msgIn .28s var(--ease) both;}
+@keyframes msgIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+.row.right{justify-content:flex-end;}.row.left{justify-content:flex-start;align-items:flex-start;}
+.row-av{flex:none;margin-top:2px;}
+.bubble{max-width:74%;padding:12px 15px;border-radius:16px;font-size:14px;line-height:1.62;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere;}
+.bubble.you{background:linear-gradient(160deg,#FFDE9C,var(--gold) 55%,#EFA052);color:#22160A;border-bottom-right-radius:6px;font-weight:500;box-shadow:0 12px 26px -16px rgba(244,184,96,.9);}
+.bubble.emp-b{background:var(--glass);border:1px solid var(--hair);border-top-left-radius:6px;box-shadow:inset 0 1px 0 rgba(255,255,255,.05),inset 3px 0 0 color-mix(in srgb,var(--a) 85%,transparent);}
+.bubble.emp-b.err{box-shadow:inset 3px 0 0 var(--coral);color:var(--muted);font-style:italic;}
+.who{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--a);margin-bottom:5px;}
+.err-who{color:var(--coral)!important;}
+.typing{min-width:min(280px,60vw);}
+.shim{display:block;height:9px;border-radius:6px;margin-top:8px;background:linear-gradient(90deg,rgba(190,205,255,.08) 0%,color-mix(in srgb,var(--a,#8F98BA) 55%,transparent) 45%,rgba(190,205,255,.08) 90%);background-size:220% 100%;animation:shimmer 1.5s ease-in-out infinite;}
+.shim:nth-of-type(1){width:92%;}.shim:nth-of-type(2){width:74%;animation-delay:.14s;}.shim:nth-of-type(3){width:46%;animation-delay:.28s;}
+.who + .shim{margin-top:3px;}
+@keyframes shimmer{from{background-position:120% 0;}to{background-position:-100% 0;}}
+.pending{display:flex;gap:5px;align-items:center;}
+.pending .dot{width:7px;height:7px;border-radius:50%;background:var(--a,var(--muted));opacity:.5;animation:blink 1.2s infinite;}
 .dot:nth-child(2){animation-delay:.2s;}.dot:nth-child(3){animation-delay:.4s;}
 @keyframes blink{0%,60%,100%{opacity:.3;}30%{opacity:1;}}
+.msg-actions{margin-top:9px;display:flex;gap:7px;}
+.mini-act{font-size:11px;color:var(--muted);background:transparent;border:1px solid var(--hair);border-radius:8px;padding:5px 10px;transition:color .15s,border-color .15s,background .15s;}
+.mini-act:hover{color:var(--green);border-color:var(--green);background:rgba(127,214,168,.08);}
+.relay-out{margin-top:11px;padding-top:10px;border-top:1px dashed color-mix(in srgb,var(--a) 35%,var(--hair));}
+.ro-line{font-size:12px;}.ro-arrow{color:var(--a);margin-right:5px;}.ro-line b{color:var(--a);}
+.relay-out.done .ro-line{color:var(--muted);}
+.ro-brief{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.5;}
+.ro-brief b{color:var(--text);font-weight:600;}
+.ro-btn{margin-top:9px;font-size:12px;font-weight:600;color:#0B1026;background:var(--a);border:none;border-radius:9px;padding:7px 13px;transition:filter .15s,transform .15s var(--ease);}
+.ro-btn:hover:not(:disabled){filter:brightness(1.1);transform:translateY(-1px);}
+.ro-btn.retry{background:var(--coral);color:#200B05;margin-top:10px;}
+.ro-btn:disabled{opacity:.4;}
+.take-body.err .ro-btn.retry{display:block;margin-top:8px;font-size:11.5px;padding:6px 11px;}
+.relay-in{display:flex;align-items:center;gap:9px;justify-content:center;margin:4px auto 14px;max-width:82%;font-family:var(--mono);font-size:11px;color:var(--teal);background:rgba(79,209,197,.07);border:1px dashed rgba(79,209,197,.38);border-radius:999px;padding:7px 14px;text-align:center;line-height:1.4;animation:msgIn .28s var(--ease) both;}
+.relay-in.bc{color:var(--gold);background:rgba(244,184,96,.07);border-color:rgba(244,184,96,.38);}
+.relay-in.bc .ri-dot{background:var(--gold);}
+.ri-dot{width:6px;height:6px;border-radius:50%;background:var(--teal);flex:none;}
 .elsewhere{text-align:center;font-size:11.5px;color:var(--muted);font-style:italic;margin:2px 0 12px;}
-.composer{display:flex;gap:10px;padding:13px 22px 17px;border-top:1px solid var(--hair);align-items:flex-end;}
-.composer textarea{flex:1;resize:none;max-height:160px;background:var(--panel);color:var(--text);border:1px solid var(--hair);border-radius:12px;padding:12px 14px;font-family:inherit;font-size:14px;line-height:1.5;outline:none;}
-.composer textarea:focus{border-color:var(--signal);}
+.composer{display:flex;gap:10px;padding:13px 22px 17px;border-top:1px solid var(--hair);align-items:flex-end;background:linear-gradient(180deg,rgba(11,16,38,.2),rgba(6,9,23,.5));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);}
+.composer textarea{flex:1;resize:none;max-height:160px;background:rgba(6,9,23,.5);color:var(--text);border:1px solid var(--hair);border-radius:14px;padding:12px 15px;font-family:inherit;font-size:14px;line-height:1.5;outline:none;transition:border-color .15s,box-shadow .15s;}
+.composer textarea::placeholder,.fld input::placeholder,.fld textarea::placeholder,.rec-search::placeholder,.pal-in input::placeholder{color:#6F789B;}
+.composer textarea:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(244,184,96,.13);}
 .composer textarea:disabled{opacity:.5;}
-.send{flex:none;background:var(--signal);color:#1b1608;font-weight:600;font-size:14px;border:none;border-radius:12px;padding:12px 20px;}
-.send:disabled{opacity:.4;cursor:not-allowed;}
-.send:not(:disabled):hover{filter:brightness(1.08);}
+.send{flex:none;font-family:var(--display);font-weight:700;font-size:14.5px;color:#22160A;border:none;border-radius:14px;padding:12px 22px;background:linear-gradient(180deg,#FFE0A0,var(--gold) 60%,#EFA052);box-shadow:0 12px 26px -14px rgba(244,184,96,1),inset 0 1px 0 rgba(255,255,255,.6);transition:transform .16s var(--ease),filter .16s;}
+.send:disabled{opacity:.38;box-shadow:none;}
+.send:not(:disabled):hover{filter:brightness(1.06);transform:translateY(-2px);}
+
+/* lists and cards */
 .filters{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:16px;}
-.filter{font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--hair);border-radius:999px;padding:6px 13px;}
-.filter.on{color:#1b1608;background:var(--cool);border-color:var(--cool);font-weight:600;}
-.inbox-card{border:1px solid var(--hair);border-left:3px solid var(--a);border-radius:11px;background:var(--panel);padding:13px 15px;margin-bottom:10px;}
-.inbox-card.unread{background:color-mix(in srgb,var(--a) 7%,var(--panel));border-color:color-mix(in srgb,var(--a) 30%,var(--hair));}
-.ic-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:7px;}
-.ic-led{width:7px;height:7px;border-radius:50%;background:var(--a);flex:none;}
-.ic-name{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:14px;}
+.filter{font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--hair);border-radius:999px;padding:6px 13px;transition:color .15s,border-color .15s,background .15s;}
+.filter:hover{color:var(--text);border-color:var(--hair2);}
+.filter.on{color:#06231F;background:var(--teal);border-color:var(--teal);font-weight:600;}
+.filter.green.on{color:#082016;background:var(--green);border-color:var(--green);}
+.inbox-card,.led-card,.take{border:1px solid var(--hair);border-radius:15px;background:var(--glass);padding:14px 16px;margin-bottom:10px;position:relative;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),inset 3px 0 0 color-mix(in srgb,var(--a) 80%,transparent);transition:transform .2s var(--ease),box-shadow .2s var(--ease),border-color .2s;}
+.inbox-card:hover,.led-card:hover,.take:hover,.set-card:hover{transform:translateY(-2px);border-color:var(--hair2);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),inset 3px 0 0 var(--a),var(--lift);}
+.inbox-card.unread{background:linear-gradient(180deg,color-mix(in srgb,var(--a) 11%,transparent),color-mix(in srgb,var(--a) 4%,transparent));border-color:color-mix(in srgb,var(--a) 34%,var(--hair));}
+.rec-card.op{background:rgba(190,205,255,.03);}
+.ic-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:8px;}
+.ic-led{width:8px;height:8px;border-radius:50%;background:var(--a);flex:none;box-shadow:0 0 8px var(--a);}
+.ic-name{font-family:var(--display);font-weight:600;font-size:14.5px;letter-spacing:-.01em;}
 .ic-role{font-size:10.5px;color:var(--muted);}
-.ic-src{font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:.1em;text-transform:uppercase;border:1px solid var(--hair);border-radius:999px;padding:2px 7px;color:var(--muted);}
-.src-war,.src-synthesis{color:var(--signal);border-color:rgba(232,176,75,.35);}
-.src-broadcast{color:var(--cool);border-color:rgba(95,187,203,.35);}
-.src-relay{color:var(--gate);border-color:rgba(200,106,158,.35);}
-.ic-time{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--muted);}
-.ic-body{font-size:13.5px;line-height:1.6;white-space:pre-wrap;}
-.ic-foot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;}
-.ic-btn{font-size:11.5px;border-radius:7px;padding:6px 11px;border:1px solid var(--hair);background:transparent;color:var(--muted);}
-.ic-btn.ghost:hover{color:var(--text);border-color:var(--muted);}
-.ic-btn.go{background:var(--a);color:#1b1608;border-color:var(--a);font-weight:600;}
-.ic-btn.go:disabled{opacity:.4;cursor:not-allowed;}
-.ic-done{font-size:11px;color:var(--muted);font-family:'IBM Plex Mono',monospace;}
+.ic-src{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;border:1px solid var(--hair);border-radius:999px;padding:2px 7px;color:var(--muted);}
+.src-war,.src-synthesis{color:var(--gold);border-color:rgba(244,184,96,.38);}
+.src-broadcast{color:var(--teal);border-color:rgba(79,209,197,.38);}
+.src-relay{color:var(--coral);border-color:rgba(242,120,92,.42);}
+.src-signoff{color:var(--green);border-color:rgba(127,214,168,.42);}
+.src-operator{color:var(--text);}
+.gate-pill.fix,.ic-src.fix{color:var(--violet);border-color:rgba(155,140,224,.45);}
+.ic-time{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted);}
+.ic-body{font-size:13.5px;line-height:1.62;white-space:pre-wrap;overflow-wrap:anywhere;}
+.ic-foot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:11px;}
+.ic-btn{font-size:11.5px;border-radius:8px;padding:6px 11px;border:1px solid var(--hair);background:transparent;color:var(--muted);transition:color .15s,border-color .15s,filter .15s,transform .15s var(--ease);}
+.ic-btn.ghost:hover{color:var(--text);border-color:var(--hair2);}
+.ic-btn.build{color:var(--green);border-color:rgba(127,214,168,.42);background:rgba(127,214,168,.07);font-weight:500;}
+.ic-btn.build:hover{background:rgba(127,214,168,.16);border-color:var(--green);transform:translateY(-1px);}
+.ic-btn.go{background:var(--a);color:#0B1026;border-color:var(--a);font-weight:600;}
+.ic-btn.go:hover:not(:disabled){filter:brightness(1.1);transform:translateY(-1px);}
+.ic-btn.go:disabled{opacity:.4;}
+.ic-done{font-size:11px;color:var(--muted);font-family:var(--mono);}
 .war-parts{margin-bottom:18px;}
-.wp-h{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:9px;}
+.wp-h{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:9px;}
 .wp-chips{display:flex;flex-wrap:wrap;gap:7px;}
-.wp-chip{font-size:12px;color:var(--muted);background:transparent;border:1px solid var(--hair);border-radius:999px;padding:6px 12px;opacity:.55;}
-.wp-chip.in{color:var(--text);opacity:1;border-color:color-mix(in srgb,var(--a) 55%,transparent);}
+.wp-chip{font-size:12px;color:var(--muted);background:transparent;border:1px solid var(--hair);border-radius:999px;padding:6px 12px;opacity:.55;transition:opacity .15s,border-color .15s,color .15s;}
+.wp-chip.in{color:var(--text);opacity:1;border-color:color-mix(in srgb,var(--a) 55%,transparent);background:color-mix(in srgb,var(--a) 8%,transparent);}
 .wp-chip.in::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--a);margin-right:7px;vertical-align:middle;box-shadow:0 0 7px 1px color-mix(in srgb,var(--a) 60%,transparent);}
 .takes{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:11px;margin-bottom:18px;}
-.take{border:1px solid var(--hair);border-left:3px solid var(--a);border-radius:11px;background:var(--panel);padding:13px 14px;}
-.take-h{display:flex;align-items:baseline;gap:8px;margin-bottom:8px;}
-.take-name{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:14px;}
-.take-role{font-size:10.5px;color:var(--muted);}
-.take-body{font-size:13px;line-height:1.55;white-space:pre-wrap;}
-.take-body.err{color:var(--gate);font-style:italic;font-size:12px;}
-.synth{border:1px solid color-mix(in srgb,var(--a) 40%,var(--hair));border-radius:13px;background:linear-gradient(180deg,color-mix(in srgb,var(--a) 8%,var(--panel)),var(--panel));padding:16px 18px;margin-bottom:14px;}
+.take{margin-bottom:0;}
+.take-h{display:flex;align-items:center;gap:8px;margin-bottom:9px;}
+.take-name{font-family:var(--display);font-weight:600;font-size:14.5px;}
+.take-role{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.take-body{font-size:13px;line-height:1.58;white-space:pre-wrap;}
+.take-body.typing{min-width:0;}
+.take-body.err{color:var(--coral);font-style:italic;font-size:12px;}
+.synth{border:1px solid color-mix(in srgb,var(--a) 42%,var(--hair));border-radius:17px;padding:17px 19px;margin-bottom:14px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--a) 13%,transparent),rgba(255,255,255,.03));box-shadow:0 22px 50px -30px color-mix(in srgb,var(--a) 80%,transparent),inset 0 1px 0 rgba(255,255,255,.07);animation:msgIn .4s var(--ease) both;}
 .synth-h{font-size:11.5px;color:var(--muted);margin-bottom:9px;}
-.synth-tag{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--a);font-weight:600;}
-.synth-body{font-size:14px;line-height:1.65;white-space:pre-wrap;}
-.synth-body.err{color:var(--gate);font-style:italic;}
+.synth-tag{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--a);font-weight:600;}
+.synth-body{font-size:14px;line-height:1.66;white-space:pre-wrap;}
+.synth-body.err{color:var(--coral);font-style:italic;}
 .war-empty{margin-top:4vh;}
-@media (prefers-reduced-motion:reduce){.typing .dot,.pending .dot,.mini-busy{animation:none;}}
-@media (max-width:720px){
-  .gt-root{flex-direction:column;height:auto;}
-  .side{width:100%;} .roster{max-height:190px;} .main{min-height:70vh;} .head-owns{display:none;}
-}
-.loading{margin:auto;color:var(--muted);font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.12em;text-transform:uppercase;}
-.proj{margin:0 14px 10px;padding:9px 10px;border:1px solid var(--hair);border-radius:9px;background:var(--panel);}
-.proj-h{font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
-.proj-row{display:flex;gap:5px;}
-.proj-row select{flex:1;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--hair);border-radius:7px;padding:6px 7px;font-family:inherit;font-size:12px;outline:none;}
-.proj-btn{flex:none;font-size:11px;color:var(--muted);background:transparent;border:1px solid var(--hair);border-radius:7px;padding:5px 8px;}
-.proj-btn:hover{color:var(--signal);border-color:var(--signal);}
-.proj-btn:disabled,.exp:disabled{opacity:.4;cursor:not-allowed;}
-.viewtabs{flex-wrap:wrap;}
-.viewtabs button{flex:1 0 30%;}
-.safety-row{display:flex;gap:6px;}
-.exp.sync{margin-top:6px;}
-.nudge{font-size:11px;color:var(--signal);background:rgba(232,176,75,.07);border:1px solid rgba(232,176,75,.3);border-radius:8px;padding:7px 9px;margin-bottom:8px;line-height:1.4;}
-.gate-pill.fix,.ic-src.fix{color:#9B8CE0;border-color:rgba(155,140,224,.45);}
+.led-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
+.led-n{font-family:var(--mono);font-size:11px;color:var(--green);font-weight:600;}
+.led-title{font-family:var(--display);font-weight:700;font-size:16px;letter-spacing:-.015em;flex:1;}
+.led-date{font-family:var(--mono);font-size:10px;color:var(--muted);}
+.led-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:9px;}
+.led-owner{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text);}
+.gate-pill{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--hair);border-radius:999px;padding:3px 9px;color:var(--muted);}
+.gate-pill.ok{color:var(--green);border-color:rgba(127,214,168,.48);background:rgba(127,214,168,.09);}
+.led-dec{font-size:13.5px;margin-top:10px;line-height:1.55;}
+.led-dec b{color:var(--a);font-weight:600;}
+.led-notes{font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.5;}
 .hist{margin-top:9px;font-size:12px;color:var(--muted);}
-.hist summary{cursor:pointer;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;}
+.hist summary{cursor:pointer;font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;}
 .hist-row{margin-top:6px;line-height:1.5;white-space:pre-wrap;}
 .hist-row b{color:var(--text);font-weight:600;margin-right:6px;}
 .rec-tools{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:10px;}
-.rec-search{flex:1;min-width:180px;background:var(--panel);color:var(--text);border:1px solid var(--hair);border-radius:999px;padding:8px 14px;font-family:inherit;font-size:13px;outline:none;}
-.rec-search:focus{border-color:#9B8CE0;}
-.rec-tools select{background:var(--panel);color:var(--text);border:1px solid var(--hair);border-radius:999px;padding:7px 10px;font-family:inherit;font-size:12px;outline:none;}
+.rec-search{flex:1;min-width:180px;background:rgba(6,9,23,.5);color:var(--text);border:1px solid var(--hair);border-radius:999px;padding:9px 15px;font-family:inherit;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s;}
+.rec-search:focus{border-color:var(--violet);box-shadow:0 0 0 4px rgba(155,140,224,.14);}
+.rec-tools select{border:1px solid var(--hair);border-radius:999px;padding:8px 10px;font-family:inherit;font-size:12px;outline:none;}
 .rec-all{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);}
-.rec-count{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:12px;}
-.rec-card.op{background:rgba(236,231,218,.03);}
-.src-signoff{color:var(--green);border-color:rgba(137,192,138,.4);}
-.src-operator{color:var(--text);}
-.set-card{border:1px solid var(--hair);border-radius:12px;background:var(--panel);padding:15px 17px;margin-bottom:14px;max-width:720px;}
-.set-h{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:15px;margin-bottom:6px;}
-.set-h em{font-style:normal;font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--muted);margin-left:6px;}
-.set-p{font-size:12.5px;color:var(--muted);line-height:1.55;margin:0 0 12px;}
+.rec-all input{accent-color:var(--violet);}
+.rec-count{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:12px;}
+.set-card{border:1px solid var(--hair);border-radius:17px;background:var(--glass);padding:17px 19px;margin-bottom:14px;max-width:720px;box-shadow:inset 0 1px 0 rgba(255,255,255,.05);transition:transform .2s var(--ease),box-shadow .2s var(--ease),border-color .2s;--a:var(--teal);}
+.set-card:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.07),var(--lift);}
+.set-h{font-family:var(--display);font-weight:700;font-size:16.5px;letter-spacing:-.015em;margin-bottom:6px;}
+.set-h em{font-style:normal;font-family:var(--mono);font-size:10px;font-weight:400;color:var(--muted);margin-left:6px;letter-spacing:.06em;}
+.set-p{font-size:12.5px;color:var(--muted);line-height:1.58;margin:0 0 12px;}
 .set-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
 .set-row{display:flex;gap:9px;align-items:center;flex-wrap:wrap;}
-.set-meta{font-size:11px;color:var(--muted);font-family:'IBM Plex Mono',monospace;}
-.mf:disabled{opacity:.4;cursor:not-allowed;}
+.set-meta{font-size:11px;color:var(--muted);font-family:var(--mono);}
+
+/* modals */
+.modal-wrap{position:absolute;inset:0;background:rgba(4,6,16,.66);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:24px;z-index:50;animation:fadeIn .18s ease both;}
+.modal{width:100%;max-width:520px;max-height:90%;overflow-y:auto;border:1px solid color-mix(in srgb,var(--a) 38%,var(--hair));border-radius:20px;padding:21px 23px;
+  background:linear-gradient(180deg,rgba(26,35,80,.94),rgba(11,16,38,.96));box-shadow:0 40px 90px -30px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.04) inset,0 30px 80px -50px var(--a);animation:popIn .26s var(--ease) both;}
+@keyframes popIn{from{opacity:0;transform:translateY(14px) scale(.97);}to{opacity:1;transform:none;}}
+.modal-h{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px;}
+.modal-title{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:-.02em;}
+.modal-sub{font-size:12px;color:var(--a);margin-top:2px;}
+.modal-x{margin-left:auto;background:none;border:none;color:var(--muted);font-size:22px;line-height:1;}
+.modal-x:hover{color:var(--text);}
+.fld{display:block;margin-bottom:14px;}
+.fld>span{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
+.fld>span em{color:var(--a,var(--gold));font-style:normal;letter-spacing:.05em;}
+.fld input,.fld textarea{width:100%;background:rgba(6,9,23,.5);color:var(--text);border:1px solid var(--hair);border-radius:11px;padding:10px 12px;font-family:inherit;font-size:13.5px;outline:none;resize:none;transition:border-color .15s,box-shadow .15s;}
+.fld input:focus,.fld textarea:focus{border-color:var(--a,var(--gold));box-shadow:0 0 0 4px color-mix(in srgb,var(--a,#F4B860) 16%,transparent);}
+.gate-row{display:flex;gap:8px;flex-wrap:wrap;}
+.gate-check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);background:rgba(6,9,23,.4);border:1px solid var(--hair);border-radius:11px;padding:9px 12px;cursor:pointer;transition:color .15s,border-color .15s,background .15s;}
+.gate-check.on{color:var(--green);border-color:rgba(127,214,168,.48);background:rgba(127,214,168,.08);}
+.gate-check input{accent-color:var(--green);width:15px;height:15px;}
+.gate-hint{font-size:11px;color:var(--muted);margin-top:7px;line-height:1.45;}
+.ev-box{border:1px dashed var(--hair);border-radius:11px;padding:10px 12px;margin-bottom:16px;background:rgba(190,205,255,.03);}
+.ev-h{font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:5px;}
+.ev-body{font-size:11.5px;color:var(--muted);line-height:1.5;max-height:90px;overflow:hidden;}
+.modal-foot{display:flex;gap:9px;justify-content:flex-end;}
+.mf{font-size:13px;border-radius:11px;padding:10px 18px;border:1px solid var(--hair);background:transparent;color:var(--muted);transition:color .15s,border-color .15s,filter .15s,transform .15s var(--ease);}
+.mf.ghost:hover:not(:disabled){color:var(--text);border-color:var(--hair2);}
+.mf.go{background:linear-gradient(180deg,#9BE5BF,var(--green));color:#082016;border-color:var(--green);font-weight:600;}
+.mf.go:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px);}
+.mf:disabled{opacity:.4;}
+
+/* command palette */
+.pal-wrap{position:fixed;inset:0;z-index:80;display:flex;justify-content:center;align-items:flex-start;padding:11vh 16px 16px;background:rgba(4,6,16,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);animation:fadeIn .16s ease both;}
+.pal{width:100%;max-width:600px;max-height:min(560px,76vh);display:flex;flex-direction:column;border-radius:20px;overflow:hidden;border:1px solid var(--hair2);
+  background:linear-gradient(180deg,rgba(28,38,86,.95),rgba(10,15,36,.97));box-shadow:0 50px 110px -30px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.05) inset,0 0 90px -30px rgba(244,184,96,.5);animation:popIn .24s var(--ease) both;}
+.pal-in{display:flex;align-items:center;gap:11px;padding:15px 17px;border-bottom:1px solid var(--hair);color:var(--gold);}
+.pal-in input{flex:1;min-width:0;background:none;border:none;outline:none;color:var(--text);font-family:inherit;font-size:16px;}
+.pal-list{flex:1;min-height:0;overflow-y:auto;padding:6px 8px 8px;}
+.pal-group{font-family:var(--mono);font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);padding:10px 10px 5px;}
+.pal-item{display:flex;align-items:center;gap:11px;width:100%;text-align:left;color:var(--text);background:none;border:1px solid transparent;border-radius:12px;padding:7px 10px;font-size:13.5px;}
+.pal-item.on{background:linear-gradient(90deg,rgba(244,184,96,.17),rgba(242,120,92,.05));border-color:rgba(244,184,96,.32);}
+.pal-ico{flex:none;width:28px;height:28px;display:grid;place-items:center;color:var(--muted);}
+.pal-item.on .pal-ico{color:var(--gold);}
+.pal-proj{width:26px;height:26px;display:grid;place-items:center;font-family:var(--display);font-weight:700;font-size:10.5px;color:var(--gold);background:rgba(244,184,96,.1);border:1px solid rgba(244,184,96,.34);border-radius:8px;}
+.pal-label{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pal-hint{margin-left:auto;padding-left:12px;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:2;min-width:0;}
+.pal-empty{padding:26px 12px;text-align:center;color:var(--muted);font-size:13px;}
+.pal-foot{display:flex;gap:16px;padding:9px 16px;border-top:1px solid var(--hair);font-size:11px;color:var(--muted);}
+.pal-foot kbd{margin-right:4px;}
+
+/* ── phones: bottom tab bar instead of the sidebar ── */
+@media (max-width:860px){
+  .side{display:none;}
+  .main{padding-bottom:calc(74px + env(safe-area-inset-bottom,0px));}
+  .m-top{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--hair);background:linear-gradient(180deg,rgba(22,30,68,.7),rgba(11,16,38,.5));-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);}
+  .m-brand{flex:none;background:none;border:none;padding:0;}
+  .m-top select{flex:1;min-width:0;border:1px solid var(--hair);border-radius:11px;padding:9px 10px;font-family:var(--display);font-weight:600;font-size:14px;outline:none;}
+  .m-act{flex:none;width:40px;height:40px;display:grid;place-items:center;color:var(--gold);background:var(--panel);border:1px solid var(--hair);border-radius:12px;}
+  .m-rail{display:flex;align-items:center;gap:8px;padding:9px 12px;overflow-x:auto;border-bottom:1px solid var(--hair);scrollbar-width:none;}
+  .m-rail::-webkit-scrollbar{display:none;}
+  .chip-t{flex:none;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--hair);border-radius:999px;padding:8px 12px;white-space:nowrap;}
+  .chip-t.on{color:#22160A;background:var(--gold);border-color:var(--gold);font-weight:600;}
+  .rail-sep{flex:none;width:1px;height:30px;background:var(--hair);}
+  .rail-av{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;width:52px;padding:3px 0;background:none;border:none;color:var(--muted);opacity:.62;transition:opacity .15s,transform .2s var(--ease);}
+  .rail-av.on,.rail-av.picked{opacity:1;color:var(--text);transform:translateY(-1px);}
+  .rail-av.on .avatar{box-shadow:0 0 0 2px var(--a),0 8px 18px -8px var(--a);}
+  .rail-name{font-size:10px;font-weight:500;}
+  .head{padding:11px 14px;gap:10px;flex-wrap:wrap;}
+  .head::after{left:14px;right:14px;}
+  .head-left{flex:1;}
+  .head-owns{display:none;}
+  .head-name{font-size:17px;}
+  .head>.avatar{width:36px;height:36px;}
+  .scroll{padding:14px 12px 8px;}
+  .bubble{max-width:86%;}
+  .composer{padding:10px 12px 12px;}
+  .send{padding:12px 16px;}
+  .set-grid{grid-template-columns:1fr;}
+  .takes{grid-template-columns:1fr;}
+  .modal-wrap{padding:12px;align-items:flex-end;}
+  .modal{max-height:92%;border-radius:20px 20px 16px 16px;}
+  .pal-wrap{padding-top:7vh;}
+  .pal-hint{display:none;}
+  .m-tabs{display:grid;grid-template-columns:repeat(6,1fr);position:absolute;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:40;padding:5px;border-radius:22px;border:1px solid var(--hair2);
+    background:linear-gradient(180deg,rgba(28,38,86,.82),rgba(10,15,36,.88));-webkit-backdrop-filter:blur(22px) saturate(160%);backdrop-filter:blur(22px) saturate(160%);box-shadow:0 20px 44px -16px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.08);}
+  .m-pill{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px) / 6);border-radius:17px;pointer-events:none;
+    background:linear-gradient(180deg,rgba(244,184,96,.3),rgba(242,120,92,.14));border:1px solid rgba(244,184,96,.45);box-shadow:0 8px 22px -10px rgba(244,184,96,.95);transition:transform .38s cubic-bezier(.3,1.3,.5,1);}
+  .m-tabs button{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 0 6px;background:none;border:none;color:var(--muted);font-size:9.5px;font-weight:500;transition:color .2s;}
+  .m-tabs button.on{color:var(--gold2);}
+  .m-tabs button.on .nav-ico{transform:translateY(-1px) scale(1.06);}
+  .m-tabs .nav-ico{transition:transform .3s cubic-bezier(.3,1.3,.5,1);}
+  .m-badge{position:absolute;top:3px;left:calc(50% + 6px);min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--coral);color:#200B05;font-style:normal;font-family:var(--mono);font-size:9px;font-weight:600;line-height:16px;text-align:center;box-shadow:0 0 10px var(--coral);}
+  .m-badge.pend{min-width:8px;width:8px;height:8px;padding:0;top:6px;background:var(--teal);box-shadow:0 0 8px var(--teal);}
+  .hero-inner{padding:26px 16px 24px;}
+  .hero-roster{gap:8px;}
+  .float-card{padding:6px 12px 6px 6px;border-radius:15px;}
+  .float-card .avatar{width:32px;height:32px;}
+  .fc-name{font-size:12.5px;}.fc-role{font-size:10px;}
+  .sky-sun{left:50%;bottom:8vh;width:66vw;}
+  /* phones show the left half of the valley so the peaks keep their shape */
+  .sky-ridge{width:190%;height:26vh;min-height:170px;}
+  .ridge-node.n1{left:calc(22.08% * 1.9);bottom:calc(max(26vh,170px) * .45);}
+  .ridge-node.n2,.ridge-node.n3{display:none;}
+  .hero-body{align-items:center;text-align:center;}
+  .hero-meta,.hero-roster{justify-content:center;}
+  .hero-h1{max-width:13ch;}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .gt-root *,.gt-root *::before,.gt-root *::after{animation:none!important;transition:none!important;}
+  .ridge-signal{display:none;}
+}
 `;
