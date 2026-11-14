@@ -13,6 +13,8 @@
    · Restore / Sync MERGE — they only ever add.
 ──────────────────────────────────────────────────────────────── */
 
+import { cvOf } from "./cvs";
+
 export const APP_NAME = "Cali Valley Bots";
 export const MAX_CHAIN = 8;   // automatic hand-offs per send; after that the chain pauses for the operator
 export const POOL = 3;
@@ -119,7 +121,12 @@ PRODUCT CONTEXT (the app we are building right now):
 ${projectContext(proj)}
 Apply your expertise to THIS product. If your specialism is not central to it, contribute from your adjacent strengths and say so in one line. Where a decision has not been made yet, say so and propose a concrete option rather than inventing settled fact.
 
-YOUR DOSSIER: ${p.dossier}
+YOUR FULL CV (your real background — draw on it):
+${cvOf(p.id)}
+
+Your CV's "ROLE EXPECTATIONS (GET THIS ALIGNMENT)" section lists your duties on the GT · Get This project. On any other project, hold yourself to the same standard for that product.
+
+YOUR SUMMARY ON THIS TEAM: ${p.dossier}
 YOU OWN: ${p.owns}
 
 YOUR TEAMMATES (you know each of them and how to hand work to them):

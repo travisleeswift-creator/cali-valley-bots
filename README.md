@@ -1,6 +1,6 @@
 # Cali Valley Bots — Team Console
 
-An 11-person AI build team (Marcus, Elena, Kai, Levi, Nicole, Sophia, Alexander, Diego, Amara, Isabella, Jonas) that can work on **any app**. Built on GT Team Console v3.2.
+An 11-person AI build team (Marcus, Elena, Kai, Levi, Nicole, Sophia, Alexander, Diego, Amara, Isabella, Jonas) that can work on **any app**. Built on GT Team Console v3.2. Each worker carries their **full CV** in every call (v1.2), plus a short team summary and what they own.
 
 Everything lives in one file: **`src/App.jsx`**. It only imports `react`, so you can paste it straight into Claude as an artifact, or run it as a normal website. The logo, avatars and icons are inline SVG — there are no image files.
 
@@ -13,11 +13,16 @@ There is also a native phone app in **`/expo`** (Expo, opens in Expo Go) with th
   - Auto-relay chains at most **8 hand-offs** per send, then pauses with a Continue button so a chain can't run away.
 - **Landing screen, glass sidebar and command palette:** press **Ctrl/⌘ + K** to jump to any worker, project, view or action. On phones the sidebar becomes a floating bottom tab bar. Motion respects the system "reduce motion" setting.
 - **Signed-off builds:** in the Ledger, **Copy build** or **Download** any entry as a self-contained Markdown document (decision, gates, correction history, source reply), or **All builds** for one file.
+- **Copy beside every Download (v1.2):** backup, All builds, ledger, and records Markdown / JSON / CSV each have a copy button that puts exactly the same document on the clipboard. Browsers can block a download without telling the page (Claude's artifact preview can), so the app says **"Download started"**, never "downloaded", and offers **Copy instead**. If copying is blocked too, **Show text** opens the document to copy by hand.
+  - Inside Claude, the backup reminder only clears when you tap **It saved** (after a download) or **I've saved it** (after a copy). On a normal website it clears when the download starts.
 - **Records:** every input from every worker on the project is filed with its time, worker and source. That covers chat replies, multi-send answers, relay hand-offs, war-room takes, chair syntheses and sign-offs, plus your own messages.
   - Filter by worker or source, and search one project or all of them.
   - Export as **Markdown**, **JSON** or **CSV**. The CSV columns match the Notion "Cali Valley Bots — Worker Records" database: Summary, Project, Worker, Source, Handed to, Input, When, Crypto gate (Levi), QA gate (Jonas).
 - **Corrections, never deletes:** you can correct any record or ledger entry, and the original is always kept underneath.
 - **Backup and restore:** export everything to one file, or restore from a Cali Valley Bots backup, a project JSON or an old GT console backup. Restoring merges the data in and never removes anything.
+- **Damaged-record guard (v1.2):** if the saved record can't be read, it is copied aside byte for byte under `cali_valley_bots_v1__unreadable_<time>`, the copy is read back and checked, and only then does a fresh workspace open (an older GT console record is still imported if there is one). If the copy can't be made, saving pauses and nothing is written over it. Either way the note offers **Copy it**.
+  - If nothing loaded at start, the first save reads the key again; a record found then is kept as `cali_valley_bots_v1__found_<time>` and merged in.
+  - Saves run one at a time with the newest state last, so a slow write can never land after a newer one.
 - **Optional device sync:** set the same private sync code on each device and press **Sync devices**.
   - Your record is encrypted in the browser with that code (AES-GCM) before it's stored in the app's free Cloudflare KV.
   - The storage address and the encryption key are derived separately: one PBKDF2 master (150,000 rounds), then HKDF with two different labels. The address reveals nothing about the key, and every guess at the code costs the full PBKDF2 work.
