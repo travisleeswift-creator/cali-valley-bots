@@ -1,4 +1,4 @@
-# Cali Valley Bots — Team Console (v1.4)
+# Cali Valley Bots — Team Console (v1.5)
 
 An 11-person AI build team (Marcus, Elena, Kai, Levi, Nicole, Sophia, Alexander, Diego, Amara, Isabella, Jonas) that can work on **any app**, and (v1.3) turn a signed-off build into a runnable app, a zip and a GitHub repo. Built on GT Team Console v3.2. Each worker carries their **full CV** in every call (v1.2), plus a short team summary and what they own.
 
@@ -19,6 +19,11 @@ There is also a native phone app in **`/expo`** (Expo, opens in Expo Go) with th
   - **Download zip** makes the zip in the browser, with **Copy instead** (every file as one text document) if the download doesn't appear.
   - **Push to GitHub** creates a **new** repo on your account (private by default) and commits every file in one commit. It never writes to an existing repo. It needs a fine-grained token in Settings → GitHub (All repositories; Administration and Contents read/write). The token stays in this browser only and is never in a backup, an export or Sync.
   - Build it needs an AI link: inside Claude, none; on the live site, any AI link in Settings (v1.4 — see **Any AI link** below). Push to GitHub works on the live site. Claude's artifact preview may block calls to api.github.com, so use Download zip there.
+- **Design & Brand round (v1.5):** the War Room has a second round that runs after the functional round and before Build it. Amara leads; Alexander, Sophia, Diego and Isabella answer with her direction in front of them; Marcus chairs with the performance gate.
+  - The round locks the design system, 3–5 key layouts at phone and desktop, the graphics / 3D decision, component states and one signature moment. Marcus's summary adds the performance budget, what was rejected, and the free-tier and offline check.
+  - The summary is filed in Records. Build it gives it to Marcus's file plan and to every file writer, and asks for the round first if none is on record ("Build without it" is a recorded choice).
+  - Amara, Alexander and Sophia also state type scale, spacing, layout rules and component states in the first round.
+  - Every file plan names `.gitignore` (Nicole), image rules and free-tier limits, and marks security / QA gates "still open — review after Build it".
 - **Any AI link (v1.4):** outside Claude, Settings → AI link works with any Anthropic-compatible or OpenAI-compatible service. Pick a **Provider** — Anthropic, OpenAI, OpenRouter, Groq or **Custom** (your own server: Ollama, LM Studio, vLLM and similar) — check the **Base URL**, then paste the **API key** and the **model** name.
   - Choosing a provider fills its Base URL (when the field is empty or still holds another provider's preset). A URL you typed is kept. The screen shows exactly where calls will go.
   - Two request styles only: Anthropic (`/messages`, `x-api-key`) and OpenAI (`/chat/completions`, `Authorization: Bearer`). **Custom** lets you pick the style. A Base URL that already ends in `/messages` or `/chat/completions` is used as it is.
@@ -58,6 +63,8 @@ npm run dev      # local
 npm run build    # production build in dist/
 npm run test:v13 # v1.3 unit checks (zip + mocked GitHub; no network)
 npm run test:v14 # v1.4 unit checks (any AI link, mocked; no network)
+npm run test:v15 # v1.5 unit checks (Design & Brand round, file plan; no network)
+python3 tests/v15-e2e.py && python3 tests/v15-records-e2e.py # v1.5 browser checks: the round, and record keeping (need vite preview on 4173)
 python3 tests/v14-e2e.py # v1.4 browser checks (needs `npx vite preview --port 4173` running; AI mocked)
 ```
 

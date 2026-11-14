@@ -1,7 +1,7 @@
 {
   "name": "cali-valley-bots",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "deploy:gen": "node scripts/deploy-gen.mjs",
     "test:v13": "node tests/v13-unit.mjs",
-    "test:v14": "node tests/v14-unit.mjs"
+    "test:v14": "node tests/v14-unit.mjs",
+    "test:v15": "node tests/v15-unit.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

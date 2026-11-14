@@ -1,5 +1,53 @@
 # Changelog
 
+## v1.5 — 14 Nov 2026
+
+**Design & Brand round and a higher bar.** From Travis's v1.5 brief: Cali Valley should no longer ship "the first functional plan that works". Part 1 of that brief (any AI provider) was already delivered in v1.4. The data key and shape, merge rules, no-delete rules, the damaged-record guard, the inside-Claude keyless call and the GitHub token path are unchanged. `src/App.jsx` still imports only `react`. No new dependencies. The Expo app stays at 1.2.0.
+
+### Design & Brand round (War Room)
+
+- The War Room has two rounds: **1 · Functional round** (as before) and **2 · Design & Brand round**, which runs after the functional round and before Build it.
+- **Seats:** Amara leads, then Alexander, Sophia, Diego and Isabella. Marcus chairs and holds the performance gate. The seats are fixed in this round.
+- **Order:** Amara answers first. The other four then answer **with Amara's direction and the functional summary in front of them**, so the round builds on itself.
+- **Operator prompt** (filled in, editable) forces:
+  - a locked design system (colour roles, type scale, spacing, motion rules, reduced-motion behaviour);
+  - 3–5 key layouts at phone and desktop;
+  - an explicit graphics / 3D decision (where, cost, fallback, or "not used, and why");
+  - component states (empty, loading, error, success);
+  - one designed signature moment.
+- **Marcus's summary** must use fixed headings: DESIGN SYSTEM, KEY LAYOUTS, GRAPHICS / 3D, COMPONENT STATES, SIGNATURE MOMENT, PERFORMANCE BUDGET (LCP, total JS, CLS, any 3D limit), REJECTED, and FREE TIER AND OFFLINE (restating the concrete limits).
+- **Where it is kept:** the round is filed as ordinary records with two new sources, "Design & Brand take" and "Design & Brand summary". Earlier summaries are kept; the latest one (with corrections respected) is the one in force.
+- **Build it sees it:** the plan call and **every file call** carry the full summary, marked binding.
+
+### Build it asks for the round first
+
+- With no design summary on record, Build it stops and offers **Open Design & Brand round** or **Build without it**.
+- "Build without it" is written into Records as the operator's choice. Resume is not affected.
+
+### Higher bar in the first War Room
+
+- Amara, Alexander and Sophia get a compact take (up to 140 words) that must state, with real values:
+  - Amara: the type scale, the spacing system, colour roles, and how placeholders are styled so they look deliberate;
+  - Alexander: phone and desktop layout rules, and the empty, loading, error and success state of every component he owns;
+  - Sophia: phone-first layout rules, and the same four states for every screen she owns.
+- The other eight seats keep the short 2–4 sentence take.
+
+### File plan and sign-off
+
+- `.gitignore` is always a named file owned by Nicole, covering `.data/`, `.dev.vars`, `.env`. If the plan forgets it, the app adds it.
+- The plan must state **image rules** (format, max size after resize on the device, storage key) and the **free-tier limits** (storage writes per day, form throttle, no writes on page views). Both show in the code view and go to every file writer.
+- Each file can carry a **gate** (`security`, `qa`). Gated files are marked "still open — review after Build it" in the code view, in the file tree and in what the writers see; the README must list them as open.
+- The plan may now list up to 20 files (was 18).
+
+### Tests
+
+- `npm run test:v15` (`tests/v15-unit.mjs`, 44 checks): the round's prompts and headings, the higher bar for the three seats only, the design summary lookup, `.gitignore`, gates, image rules and limits.
+- `tests/v15-e2e.py` (26 checks, AI mocked): the Build it stop, the round's order and context, records, reload, the summary reaching every Build it call, the tightened plan, the functional round unchanged, and "Build without it" recorded.
+- `tests/v15-records-e2e.py` (12 checks): every reply filed; two design rounds keep both summaries; the store identical after reload; backup holds everything; restore on a fresh device; restore into a device with its own records keeps both; a damaged store is set aside byte for byte.
+- `tests/v15-sync-e2e.py` (5 checks): three browsers sharing records through the real sync Worker and a local KV store — encrypted on the wire, nothing dropped.
+- `test:v14` 56 of 56; `tests/v14-e2e.py` 27 of 27 (its seed and file counts updated for v1.5).
+- Travis's v1.3 tests were left unchanged and now show their age: `test:v13` 40 of 41 (it counts files, and plans now gain `.gitignore`); `tests/v13-e2e.py` stops at Build it, which now asks for the design round.
+
 ## v1.4 — 14 Nov 2026
 
 **Any AI link outside Claude.** Settings → AI link now works with any Anthropic-compatible or OpenAI-compatible service, from Travis's v1.4 brief. Inside Claude nothing changes: the call stays keyless. Data key, data shape, merge rules, the no-delete rules, the damaged-record guard, Build it, zip and Push to GitHub are unchanged. `src/App.jsx` still imports only `react`. The Expo app stays at 1.2.0.

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 
 /* ────────────────────────────────────────────────────────────────
-   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v1.4, built on GT Team Console v3.2)
+   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v1.5, built on GT Team Console v3.2)
    11 workers · any project / any app · individual chat · auto-relay
    chaining · MULTI-SEND · INBOX · War Room · Sign-off Ledger ·
    RECORDS (every input from every worker, per project).
@@ -55,6 +55,18 @@ import { useState, useEffect, useRef } from "react";
    · callAI still returns { text, stop }; an OpenAI "length" stop is reported as
      "max_tokens" so Build it still spots a file that was cut short.
    · Settings stay on this device only — never in the record, backup, export or Sync.
+
+   v1.5 — DESIGN & BRAND ROUND, HIGHER BAR (data key and shape unchanged; the
+   round is filed as ordinary records with two new sources):
+   · War Room gains a second round, Design & Brand: Amara leads, then Alexander,
+     Sophia, Diego and Isabella answer with her direction in front of them, and
+     Marcus chairs with the performance gate. Its summary is filed in Records
+     and every Build it call (plan and each file) carries it.
+   · Build it asks for that round first. "Build without it" is a recorded choice.
+   · Amara, Alexander and Sophia state type scale, spacing, phone and desktop
+     layout rules and component states even in the first War Room.
+   · File plan: .gitignore named (Nicole), image rules, free-tier limits, and
+     security / QA gates marked "still open — review after Build it" per file.
 ──────────────────────────────────────────────────────────────── */
 
 const APP_NAME = "Cali Valley Bots";
@@ -112,7 +124,7 @@ const whoName = id => id === "you" ? "You (operator)" : (byId[id] ? byId[id].nam
 const whoFirst = id => id === "you" ? "You" : (byId[id] ? first(byId[id].name) : id);
 const slug = s => (s || "project").replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "") || "project";
 
-const SOURCE_LABEL = { chat: "Chat", broadcast: "Multi-send", relay: "Relay hand-off", war: "War room take", synthesis: "War room synthesis", signoff: "Sign-off", operator: "Operator", codebuild: "Code build" };
+const SOURCE_LABEL = { chat: "Chat", broadcast: "Multi-send", relay: "Relay hand-off", war: "War room take", synthesis: "War room synthesis", design: "Design & Brand take", "design-synthesis": "Design & Brand summary", signoff: "Sign-off", operator: "Operator", codebuild: "Code build" };
 
 /* ── storage: Claude's window.storage when present, else localStorage ── */
 const hasClaudeStorage = () => { try { return typeof window !== "undefined" && !!window.storage && typeof window.storage.get === "function"; } catch (_) { return false; } };
@@ -246,11 +258,51 @@ AUTOMATIC RELAY PROTOCOL (chained events):
 - Only relay when it truly advances the build. Do not bounce work back and forth.
 - If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.`;
 
+/* v1.5 — the visual seats carry a higher bar in every round. */
+const QUALITY_BAR = {
+  amara: "the type scale (named sizes and line heights) and the spacing system (the base unit and its steps); colour roles; and how a placeholder is styled so it reads as a deliberate draft label, never as something broken",
+  alexander: "explicit layout rules for phone and for desktop (breakpoints, grid, max line length, what changes between them); and the empty, loading, error and success state of every component you own",
+  sophia: "explicit phone-first layout rules (touch target sizes, thumb reach, what a screen keeps or drops on a small phone); and the empty, loading, error and success state of every screen you own",
+};
+const DESIGN_SEATS = ["amara", "alexander", "sophia", "diego", "isabella"];
+const DESIGN_CHAIR = "marcus";
+const DESIGN_SUMMARY_MAX = 9000;
+const designPromptFor = name => `Design & Brand round for ${name}. The functional plan is settled; this round is only about visual and interaction quality. We are not shipping the first plan that works. Between you, lock:
+1. The design system: colour roles, type scale, spacing, motion rules, and reduced-motion behaviour.
+2. The 3 to 5 key layouts that set the brand, each described at phone and at desktop — not every screen.
+3. Graphics and 3D: where it is used, what it costs (bytes, frame time, battery), and the fallback — or a clear "not used, and why".
+4. Component states — empty, loading, error, success — as first-class designs.
+5. One signature visual or interaction moment that is designed, not accidental.
+Stay inside the free tier and keep the offline rules.`;
+/* The latest Design & Brand summary on a project (corrections respected), or "". */
+function designSummaryOf(proj) {
+  const recs = ((proj && proj.records) || []).filter(r => r.source === "design-synthesis");
+  return recs.length ? currentText(recs[recs.length - 1]) : "";
+}
+const latestSynthesisOf = proj => { const r = ((proj && proj.records) || []).filter(x => x.source === "synthesis"); return r.length ? currentText(r[r.length - 1]) : ""; };
+
 function systemPromptFor(p, mode, proj) {
   const base = baseIdentity(p, proj);
-  if (mode === "war") return base + `
+  if (mode === "war") return base + (QUALITY_BAR[p.id] ? `
 
-WAR-ROOM MODE: You are one voice in a live war room. Give a SHORT take — 2 to 4 sentences, strictly from your lane: your recommendation, the one risk or dependency you own, and what you need from a teammate. Do not restate the question. Do NOT emit any relay block. Be decisive.`;
+WAR-ROOM MODE: You are one voice in a live war room. Give a compact take strictly from your lane — at most 140 words, short lines allowed: your recommendation, the one risk or dependency you own, and what you need from a teammate. Because you set the visual and interaction bar, your take MUST also state ${QUALITY_BAR[p.id]}. Give real values (sizes, steps, breakpoints), not intentions. Do not restate the question. Do NOT emit any relay block. Be decisive.` : `
+
+WAR-ROOM MODE: You are one voice in a live war room. Give a SHORT take — 2 to 4 sentences, strictly from your lane: your recommendation, the one risk or dependency you own, and what you need from a teammate. Do not restate the question. Do NOT emit any relay block. Be decisive.`);
+  if (mode === "design") return base + `
+
+DESIGN & BRAND ROUND: The functional plan is already agreed. This round exists only to raise visual and interaction quality — "the first plan that works" is not acceptable here. ${p.id === "amara" ? "You LEAD this round: set the direction the others build on." : "Amara leads; her direction is in the message. Build on it from your lane, and say plainly where you would change it and why."} Answer in a compact, structured block — at most 260 words, short labelled lines, real values (hex colours, px/rem sizes, ms durations, KB budgets), no adjectives standing in for decisions.${QUALITY_BAR[p.id] ? ` You MUST state ${QUALITY_BAR[p.id]}.` : ""} From your lane cover what applies: the design system (colour roles, type scale, spacing, motion, reduced motion); the 3–5 key layouts at phone and desktop; graphics / 3D (where, cost, fallback — or "not used, and why"); component states (empty, loading, error, success); and the one signature visual or interaction moment. Stay inside the free tier and the offline rules. Do not restate the question. Do NOT emit any relay block.`;
+  if (mode === "designchair") return base + `
+
+DESIGN & BRAND CHAIR — PERFORMANCE GATE: You chair this round and hold the performance gate. You will receive the brief for the round, the functional plan, and each designer's take. Write the summary the build will be held to. It is filed in the project record and given to every person who writes a file, so it must be complete and specific. Use exactly these headings:
+DESIGN SYSTEM — colour roles with hex values, type scale, spacing system, motion rules, reduced-motion behaviour.
+KEY LAYOUTS — the 3 to 5 layouts that set the brand, each at phone and at desktop.
+GRAPHICS / 3D — where it is used, its cost and its fallback; or "not used" and why.
+COMPONENT STATES — empty, loading, error, success, and how a placeholder looks.
+SIGNATURE MOMENT — the one designed visual or interaction moment.
+PERFORMANCE BUDGET — LCP target, total JavaScript (KB), CLS limit, and any 3D or animation limit.
+REJECTED — what you turned down from the takes, and why.
+FREE TIER AND OFFLINE — confirm they are still met, restating the concrete limits (storage write budget per day, enquiry or form throttle, no writes on page views, what works offline).
+Where the takes disagree, decide. Where nobody gave a value, set one. No relay block.`;
   if (mode === "chair") return base + `
 
 WAR-ROOM CHAIR: You are chairing this war room. You will receive the question plus every teammate's take. Produce the room's single unified answer in your own voice: (1) the decision/direction in 1–2 sentences; (2) the sequenced plan — who does what first, second, third, naming people; (3) the single most important open question. Authoritative and concise. No relay block.`;
@@ -271,11 +323,15 @@ function codePlanPrompt(proj) {
   return baseIdentity(byId.marcus, proj) + `
 
 CODE BUILD — FILE PLAN. The operator pressed "Build it" on a signed-off build. As architect, plan a complete, runnable app that implements exactly that build. Reply with ONLY one JSON object — no prose, no code fences:
-{"name":"short-repo-name","summary":"one sentence on what the app does","stack":"e.g. plain HTML/CSS/JS PWA","run":"exact commands to run it locally","files":[{"path":"README.md","owner":"elena","purpose":"what this file does"}]}
+{"name":"short-repo-name","summary":"one sentence on what the app does","stack":"e.g. plain HTML/CSS/JS PWA","run":"exact commands to run it locally","images":"image rules: accepted formats, max size after resizing on the device, where they are stored (storage key pattern) — or \"no images\"","limits":"the concrete free-tier limits this build keeps: storage writes per day, form/enquiry throttle, no writes on page views","files":[{"path":"README.md","owner":"elena","purpose":"what this file does","gate":""}]}
 Rules:
-- 4 to 18 files. Use the smallest stack that genuinely runs. Prefer plain HTML/CSS/JS with no build step unless the signed-off plan names a framework; if it does, include package.json with real dependency versions and working scripts.
+- 4 to 20 files. Use the smallest stack that genuinely runs. Prefer plain HTML/CSS/JS with no build step unless the signed-off plan names a framework; if it does, include package.json with real dependency versions and working scripts.
 - Always include README.md (what it is, how to run it, what is not done yet). For a web app meant for phones or installing, include manifest.webmanifest and a service worker.
 - Text files only: no images or binaries (use inline SVG or CSS). No secrets, keys or real personal data — use placeholders and a .env.example where needed.
+- Always include .gitignore, owner nicole, naming local data and secret files (for example .data/, .dev.vars, .env) so they can never be committed.
+- "images" and "limits" are required: fix the image rules and restate the free-tier limits in the plan itself.
+- gate: for every file that needs a security review put "security"; for every file that needs a QA review put "qa"; both → "security,qa"; otherwise "". These gates are STILL OPEN — they are reviewed after Build it, and the README must list them as open.
+- If a DESIGN & BRAND SUMMARY is given, it is binding: plan the files so its design system, key layouts, component states, signature moment and performance budget can all be met.
 - Order the list so files that others depend on come first.
 - owner = the teammate id best placed to write that file. Valid ids: ${ID_LIST}.
 - Paths are relative with forward slashes, no leading slash.`;
@@ -283,7 +339,7 @@ Rules:
 function codeFilePrompt(p, proj) {
   return baseIdentity(p, proj) + `
 
-CODE BUILD — WRITE ONE FILE. You are writing one file of a complete app your team planned together. Output ONLY the full contents of the requested file, ready to save — no explanation, no markdown fences, no "rest of code here" placeholders. It must work with the other files in the plan: the same file names, paths, element ids, function names and APIs. Where a real value is not known (keys, prices, contact details, figures), leave a clearly marked TODO placeholder rather than inventing one.`;
+CODE BUILD — WRITE ONE FILE. You are writing one file of a complete app your team planned together. Output ONLY the full contents of the requested file, ready to save — no explanation, no markdown fences, no "rest of code here" placeholders. It must work with the other files in the plan: the same file names, paths, element ids, function names and APIs. If a DESIGN & BRAND SUMMARY is given, it is binding for anything visual or interactive: use its colour roles, type scale, spacing, motion and reduced-motion rules, build every component state it names (empty, loading, error, success), and stay inside its performance budget. Where a real value is not known (keys, prices, contact details, figures), leave a clearly marked TODO placeholder rather than inventing one.`;
 }
 
 function parseRelay(text) {
@@ -398,7 +454,7 @@ function normWar(w) {
   let synth = null;
   if (typeof w.synth === "string" && w.synth) synth = { status: "done", text: w.synth, chair: w.chair || "marcus" };
   else if (w.synth && w.synth.status === "done") synth = { status: "done", text: w.synth.text, chair: w.synth.chair || w.chair || "marcus" };
-  return { prompt: w.prompt || "", chair: w.chair || "marcus", takes, synth };
+  return { prompt: w.prompt || "", chair: w.chair || "marcus", takes, synth, ...(w.mode === "design" ? { mode: "design" } : {}) };
 }
 
 /* Records derived from an imported (pre-records) project — deterministic ids so
@@ -633,7 +689,7 @@ const kb = s => `${Math.max(1, Math.round((s || "").length / 1024)).toLocaleStri
    Everything is inline (no zip or GitHub library), so this file still
    imports nothing but react and still pastes straight into Claude.
 ────────────────────────────────────────────────────────────── */
-const APP_VERSION = "1.4";
+const APP_VERSION = "1.5";
 const GH_TOKEN_KEY = "cali_valley_bots_github_v1";   // this browser only — never in the record, a backup, an export or Sync
 const GH_API = "https://api.github.com";
 const MAX_CODE_FILES = 24;
@@ -656,7 +712,7 @@ function cleanPath(p) {
   const s = String(p || "").replace(/\\/g, "/").replace(/^[a-z]:/i, "")
     .split("/").filter(x => x && x !== "." && x !== "..")
     .map(x => x.replace(/[^\w.\-@+ ]/g, "_").trim()).filter(Boolean).join("/");
-  if (!s || s === ".git" || s.startsWith(".git/")) return "";
+  if (!s || s === ".git" || s.startsWith(".git/")) return ""; // .gitignore and .github stay allowed
   return s.slice(0, 180);
 }
 /* GitHub repo names: letters, digits, . _ - */
@@ -684,11 +740,14 @@ function normalizePlan(o) {
     const path = cleanPath(f && (f.path || f.name));
     if (!path || seen.has(path.toLowerCase()) || files.length >= MAX_CODE_FILES) return;
     seen.add(path.toLowerCase());
-    files.push({ path, owner: byId[f.owner] ? f.owner : "alexander", purpose: String((f && f.purpose) || "").slice(0, 400), status: "pending", content: "" });
+    const gate = String((f && f.gate) || "").toLowerCase().split(/[^a-z]+/).filter(g => g === "security" || g === "qa").filter((g, i, a) => a.indexOf(g) === i).join(",");
+    files.push({ path, owner: byId[f.owner] ? f.owner : "alexander", purpose: String((f && f.purpose) || "").slice(0, 400), ...(gate ? { gate } : {}), status: "pending", content: "" });
   });
   if (!files.length) throw new Error("the plan listed no files");
   if (!seen.has("readme.md")) files.unshift({ path: "README.md", owner: "elena", purpose: "What the app is, how to run it, what is not done yet.", status: "pending", content: "" });
-  return { name: repoSlug(o.name || ""), summary: String(o.summary || "").slice(0, 600), stack: String(o.stack || "").slice(0, 200), run: String(o.run || "").slice(0, 600), files };
+  /* v1.5: .gitignore is always a named file (Nicole), so local data and secrets can't be committed. */
+  if (!seen.has(".gitignore")) files.push({ path: ".gitignore", owner: "nicole", purpose: "Keep local data and secret files out of Git: .data/, .dev.vars, .env, node_modules.", status: "pending", content: "" });
+  return { name: repoSlug(o.name || ""), summary: String(o.summary || "").slice(0, 600), stack: String(o.stack || "").slice(0, 200), run: String(o.run || "").slice(0, 600), images: String(o.images || "").slice(0, 400), limits: String(o.limits || "").slice(0, 500), files };
 }
 /* folders first, then files, alphabetical — for the file tree */
 function fileTree(files) {
@@ -1217,7 +1276,7 @@ export default function App() {
   const pid = data.activeProjectId;
   const P = data.projects[pid];
   const threads = P.threads, feed = P.feed, ledger = P.ledger, archive = P.archive, war = P.war;
-  const warTakes = war.takes || {}, warSynth = war.synth, warPrompt = war.prompt || "", warChair = war.chair || "marcus";
+  const warTakes = war.takes || {}, warSynth = war.synth, warPrompt = war.prompt || "", warDesign = war.mode === "design", warChair = warDesign ? DESIGN_CHAIR : (war.chair || "marcus");
   const active = byId[activeId];
   const unread = feed.filter(f => !f.read).length;
   const pendingHandoffs = feed.filter(f => f.relay && !f.relay.done).length;
@@ -1496,32 +1555,52 @@ export default function App() {
 
   /* ── war room ── */
   function toggleParticipant(id) { setWarParticipants(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
+  /* v1.5: the message a Design & Brand seat receives — the round's brief, the
+     functional plan, and (for everyone after Amara) Amara's direction. */
+  function designMessage(proj, q, lead) {
+    const plan = latestSynthesisOf(proj);
+    return `${q}\n\n` + (plan ? `THE FUNCTIONAL PLAN (already agreed — do not reopen it):\n${plan}\n\n` : "(No functional War Room summary is on record yet — work from the project brief.)\n\n") +
+      (lead ? `AMARA'S DIRECTION (design lead — build on it):\n${lead}` : "You speak first. Set the direction.");
+  }
   async function convene() {
-    const parts = EMPLOYEES.filter(e => warParticipants.has(e.id));
+    const design = warDesign;
+    const parts = design ? DESIGN_SEATS.map(id => byId[id]) : EMPLOYEES.filter(e => warParticipants.has(e.id));
     if (locked || !warPrompt.trim() || parts.length < 2) return;
     const p = pid, proj = P, chairId = warChair;
+    const takeSrc = design ? "design" : "war", sumSrc = design ? "design-synthesis" : "synthesis";
     setWarRunning(true);
     const q = warPrompt.trim();
     setWar(p, w => ({ ...w, synth: null, takes: Object.fromEntries(parts.map(x => [x.id, { status: "pending", text: "" }])) }));
-    addRecord(p, { empId: "you", source: "operator", text: q, to: parts.map(x => x.id).join(","), via: "war" });
+    addRecord(p, { empId: "you", source: "operator", text: q, to: parts.map(x => x.id).join(","), via: design ? "design round" : "war" });
     const collected = {};
-    await runPool(parts, POOL, async x => {
+    const take = async (x, msg) => {
       try {
-        const t = await callClaude(systemPromptFor(x, "war", proj), [{ role: "user", content: q }]);
+        const t = await callClaude(systemPromptFor(x, design ? "design" : "war", proj), [{ role: "user", content: msg }]);
         collected[x.id] = t;
         setWar(p, w => ({ ...w, takes: { ...w.takes, [x.id]: { status: "done", text: t } } }));
         pushFeed(p, { empId: x.id, text: t, source: "war", mid: null, relay: null });
-        addRecord(p, { empId: x.id, source: "war", text: t, question: q });
+        addRecord(p, { empId: x.id, source: takeSrc, text: t, question: q });
       } catch (e) { setWar(p, w => ({ ...w, takes: { ...w.takes, [x.id]: { status: "err", text: "", code: e.message } } })); }
-    });
+    };
+    if (design) {
+      /* Amara leads; the others answer with her direction in front of them. */
+      await take(parts[0], designMessage(proj, q, ""));
+      await runPool(parts.slice(1), POOL, x => take(x, designMessage(proj, q, collected.amara || "(Amara's take did not arrive — set the direction from your own lane.)")));
+    } else {
+      await runPool(parts, POOL, x => take(x, q));
+    }
     const chair = byId[chairId];
     setWar(p, w => ({ ...w, synth: { status: "pending", text: "", chair: chairId } }));
     const body = Object.entries(collected).map(([id, t]) => `— ${byId[id].name} (${byId[id].title}): ${t}`).join("\n\n");
     try {
-      const s = await callClaude(systemPromptFor(chair, "chair", proj), [{ role: "user", content: `QUESTION: ${q}\n\nTEAM TAKES:\n${body}` }]);
+      const plan = design ? latestSynthesisOf(proj) : "";
+      const s = design
+        ? (await callAI(systemPromptFor(chair, "designchair", proj), [{ role: "user", content: `BRIEF FOR THIS ROUND: ${q}\n\n${plan ? `THE FUNCTIONAL PLAN (already agreed):\n${plan}\n\n` : ""}DESIGN TAKES:\n${body}` }], { maxTokens: Math.max(3000, Number(AI.maxTokens) || DEFAULT_MAX_TOKENS) })).text
+        : await callClaude(systemPromptFor(chair, "chair", proj), [{ role: "user", content: `QUESTION: ${q}\n\nTEAM TAKES:\n${body}` }]);
       setWar(p, w => ({ ...w, synth: { status: "done", text: s, chair: chairId } }));
       pushFeed(p, { empId: chairId, text: s, source: "synthesis", mid: null, relay: null });
-      addRecord(p, { empId: chairId, source: "synthesis", text: s, question: q });
+      addRecord(p, { empId: chairId, source: sumSrc, text: s, question: q });
+      if (design) setDataNote("Design & Brand summary filed in Records. Build it will hold every file to it.");
     } catch (_) { setWar(p, w => ({ ...w, synth: { status: "err", text: "", chair: chairId } })); }
     setWarRunning(false);
   }
@@ -1531,10 +1610,12 @@ export default function App() {
     setWarRunning(true);
     setWar(p, w => ({ ...w, takes: { ...w.takes, [empId]: { status: "pending", text: "" } } }));
     try {
-      const t = await callClaude(systemPromptFor(byId[empId], "war", proj), [{ role: "user", content: q }]);
+      const design = warDesign;
+      const lead = design && empId !== "amara" ? ((warTakes.amara && warTakes.amara.text) || "") : "";
+      const t = await callClaude(systemPromptFor(byId[empId], design ? "design" : "war", proj), [{ role: "user", content: design ? designMessage(proj, q, lead) : q }]);
       setWar(p, w => ({ ...w, takes: { ...w.takes, [empId]: { status: "done", text: t } } }));
       pushFeed(p, { empId, text: t, source: "war", mid: null, relay: null });
-      addRecord(p, { empId, source: "war", text: t, question: q });
+      addRecord(p, { empId, source: design ? "design" : "war", text: t, question: q });
     } catch (e) {
       setWar(p, w => ({ ...w, takes: { ...w.takes, [empId]: { status: "err", text: "", code: e.message } } }));
     }
@@ -1592,9 +1673,24 @@ export default function App() {
   }
   const fileTokens = () => Math.min(16000, Math.max(8000, Number(AI.maxTokens) || DEFAULT_MAX_TOKENS));
 
-  function startCodeBuild(e) {
+  /* v1.5: Build it asks for the Design & Brand round first. Building without it
+     is allowed only as a deliberate, recorded choice. */
+  function openDesignRound() {
+    setCodeView(null);
+    setWar(pid, w => ({ ...w, mode: "design", prompt: w.mode === "design" && w.prompt ? w.prompt : designPromptFor(P.name) }));
+    setView("war");
+  }
+  function startCodeBuild(e, skipDesign) {
     if (locked) { setDataNote("Wait for the team to finish what they're doing, then press Build it."); return; }
     if (aiMissing()) { noAiNote(); return; }
+    if (!designSummaryOf(P)) {
+      if (!skipDesign) {
+        setDataNote(`Build it needs the Design & Brand round first — ${P.name} has no design summary on record. Run the round in the War Room, then press Build it again.`,
+          [{ label: "Open Design & Brand round", run: openDesignRound }, { label: "Build without it", run: () => startCodeBuild(e, true) }]);
+        return;
+      }
+      addRecord(pid, { empId: "you", source: "operator", text: `Chose to build #${e.n} "${e.title}" without a Design & Brand round.`, via: "build it" });
+    }
     const b = { id: uid("cb"), ledgerId: e.id, ledgerN: e.n, title: e.title, at: Date.now(), updatedAt: Date.now(), status: "planning", planner: "marcus", plan: null, files: [], repos: [], error: "" };
     updProj(pid, p => ({ ...p, codeBuilds: [...(p.codeBuilds || []), b] }));
     setCodeView({ pid, id: b.id, sel: null });
@@ -1603,7 +1699,7 @@ export default function App() {
   function stopCodeBuild() { codeStopRef.current = true; setCodeStep("Stopping after this file…"); }
 
   function fileBrief(b, f, planDoc) {
-    const listing = b.files.map(x => `- ${x.path} (${x.owner}) — ${x.purpose}`).join("\n");
+    const listing = b.files.map(x => `- ${x.path} (${x.owner}) — ${x.purpose}${x.gate ? ` [${x.gate} gate still open — review after Build it]` : ""}`).join("\n");
     let budget = 30000; const ctx = [];
     for (const x of b.files) {
       if (x.path === f.path || !x.content) continue;
@@ -1612,7 +1708,7 @@ export default function App() {
       budget -= c.length; ctx.push(`----- ${x.path} -----\n${c}`);
     }
     const pl = b.plan || {};
-    return `[Build it] Write one file of the app your team planned.\n\nAPP: ${pl.name || ""} — ${pl.summary || ""}\nSTACK: ${pl.stack || ""}\nRUN: ${pl.run || ""}\n\nTHE SIGNED-OFF BUILD:\n${planDoc}\n\nEVERY FILE IN THIS APP:\n${listing}\n\n` +
+    return `[Build it] Write one file of the app your team planned.\n\nAPP: ${pl.name || ""} — ${pl.summary || ""}\nSTACK: ${pl.stack || ""}\nRUN: ${pl.run || ""}${pl.images ? `\nIMAGE RULES: ${pl.images}` : ""}${pl.limits ? `\nFREE-TIER LIMITS: ${pl.limits}` : ""}\n\nTHE SIGNED-OFF BUILD:\n${planDoc}\n\nEVERY FILE IN THIS APP:\n${listing}\n\n` +
       (ctx.length ? `FILES ALREADY WRITTEN (match their names, ids and APIs):\n${ctx.join("\n\n")}\n\n` : "") +
       `NOW WRITE: ${f.path}\nPURPOSE: ${f.purpose}\nOutput only this file's full contents.`;
   }
@@ -1625,7 +1721,9 @@ export default function App() {
     if (!proj || !b) return;
     codeRunningRef.current = id; setCodeRunning(id); codeStopRef.current = false;
     const e = (proj.ledger || []).find(x => x.id === b.ledgerId);
-    const planDoc = e ? buildMarkdown(e) : `Build #${b.ledgerN}: ${b.title}`;
+    const designDoc = designSummaryOf(proj);
+    const planDoc = (e ? buildMarkdown(e) : `Build #${b.ledgerN}: ${b.title}`) +
+      (designDoc ? `\n\nDESIGN & BRAND SUMMARY (binding — chaired by Marcus, performance gate included):\n${designDoc.slice(0, DESIGN_SUMMARY_MAX)}` : "");
     try {
       if (!b.files.length) {
         updBuild(bpid, id, x => ({ ...x, status: "planning", error: "" }));
@@ -2219,16 +2317,30 @@ export default function App() {
             <header className="head" style={{ "--a": "#E8B04B" }}>
               <div className="head-left">
                 <div className="head-name">War Room</div>
-                <div className="head-role">{P.name} · one question, the room answers as a team</div>
+                <div className="head-role">{P.name} · {warDesign ? "Design & Brand round — visual and interaction quality only" : "one question, the room answers as a team"}</div>
               </div>
               <div className="chair-sel"><span>Chair</span>
-                <select value={warChair} onChange={e => { const v = e.target.value; setWar(pid, w => ({ ...w, chair: v })); }} disabled={warRunning}>
+                <select value={warChair} onChange={e => { const v = e.target.value; setWar(pid, w => ({ ...w, chair: v })); }} disabled={warRunning || warDesign}>
                   <option value="marcus">Marcus — Architect</option>
                   <option value="elena">Elena — Product</option>
                 </select>
               </div>
             </header>
             <div className="scroll" ref={scrollRef}>
+              <div className="war-modes" role="group" aria-label="War Room round">
+                <button className={"war-mode" + (warDesign ? "" : " on")} aria-pressed={!warDesign} disabled={warRunning} onClick={() => setWar(pid, w => ({ ...w, mode: "functional", prompt: w.prompt === designPromptFor(P.name) ? "" : w.prompt }))}>1 · Functional round</button>
+                <button className={"war-mode" + (warDesign ? " on" : "")} aria-pressed={warDesign} disabled={warRunning} onClick={() => setWar(pid, w => ({ ...w, mode: "design", prompt: w.prompt || designPromptFor(P.name) }))}>2 · Design &amp; Brand round</button>
+                <span className="ic-src src-design-synthesis" style={{ alignSelf: "center" }}>{designSummaryOf(P) ? "Design summary on record" : "No design summary yet — Build it will ask for one"}</span>
+              </div>
+              {warDesign ? (
+                <div className="war-parts">
+                  <div className="wp-h">In the room · Amara leads, then four designers · Marcus chairs with the performance gate</div>
+                  <div className="wp-chips">
+                    {[...DESIGN_SEATS, DESIGN_CHAIR].map(id => <button key={id} className="wp-chip in" style={{ "--a": byId[id].accent }} disabled>{first(byId[id].name)}{id === "amara" ? " · lead" : id === DESIGN_CHAIR ? " · chair" : ""}</button>)}
+                  </div>
+                  <p className="war-design-note">Runs after the functional round and before Build it. Amara answers first; Alexander, Sophia, Diego and Isabella answer with her direction in front of them; Marcus writes the summary — design system, key layouts, graphics / 3D decision, component states, signature moment, performance budget, what was rejected, and the free-tier and offline check. The summary is filed in Records and every Build it file is held to it.</p>
+                </div>
+              ) : (
               <div className="war-parts">
                 <div className="wp-h">In the room · {warParticipants.size} of {EMPLOYEES.length}</div>
                 <div className="wp-chips">
@@ -2237,6 +2349,7 @@ export default function App() {
                   ))}
                 </div>
               </div>
+              )}
               {Object.keys(warTakes).length > 0 && (
                 <div className="takes">
                   {EMPLOYEES.filter(e => warTakes[e.id]).map(e => {
@@ -2259,7 +2372,7 @@ export default function App() {
               )}
               {warSynth && byId[warSynth.chair] && (
                 <div className="synth" style={{ "--a": byId[warSynth.chair].accent }}>
-                  <div className="synth-h"><span className="synth-tag">The room's answer</span> · chaired by {first(byId[warSynth.chair].name)}</div>
+                  <div className="synth-h"><span className="synth-tag">{warDesign ? "Design & Brand summary" : "The room's answer"}</span> · chaired by {first(byId[warSynth.chair].name)}</div>
                   {warSynth.status === "pending" && <div className="synth-body pending"><span className="dot" /><span className="dot" /><span className="dot" /> gathering the takes into one plan…</div>}
                   {warSynth.status === "err" && <div className="synth-body err">Synthesis dropped — reconvene to retry.</div>}
                   {warSynth.status === "done" && <div className="synth-body">{warSynth.text}</div>}
@@ -2279,7 +2392,7 @@ export default function App() {
               <textarea value={warPrompt} onChange={e => { const v = e.target.value; setWar(pid, w => ({ ...w, prompt: v })); }}
                 onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); convene(); } }}
                 placeholder="Ask the whole room one question…  (Enter to convene)" rows={1} disabled={warRunning} />
-              <button className="send" onClick={convene} disabled={locked || !warPrompt.trim() || warParticipants.size < 2}>{warRunning ? "Convening…" : "Convene"}</button>
+              <button className="send" onClick={convene} disabled={locked || !warPrompt.trim() || (!warDesign && warParticipants.size < 2)}>{warRunning ? "Convening…" : "Convene"}</button>
             </div>
           </>
         )}
@@ -2614,7 +2727,7 @@ export default function App() {
                   <div className="cb-line"><span className={"cb-dot " + (running ? "writing" : b.status)} />{statusLine}</div>
                   <div className="cb-bar"><i style={{ width: pct + "%" }} /></div>
                 </div>
-                {b.plan && (b.plan.summary || b.plan.run) && <div className="cb-sum">{b.plan.summary}{b.plan.run ? <><br /><b>Run it:</b> <code>{b.plan.run}</code></> : null}</div>}
+                {b.plan && (b.plan.summary || b.plan.run) && <div className="cb-sum">{b.plan.summary}{b.plan.run ? <><br /><b>Run it:</b> <code>{b.plan.run}</code></> : null}{b.plan.images ? <><br /><b>Images:</b> {b.plan.images}</> : null}{b.plan.limits ? <><br /><b>Free-tier limits:</b> {b.plan.limits}</> : null}{b.files.some(f => f.gate) ? <><br /><b>Gates still open — review after Build it:</b> {b.files.filter(f => f.gate).map(f => `${f.path} (${f.gate.replace(",", " + ")})`).join(", ")}</> : null}</div>}
                 {siblings.length > 1 && (
                   <div className="cb-vers">{siblings.map((s, i) => <button key={s.id} className={"filter green" + (s.id === b.id ? " on" : "")} onClick={() => setCodeView({ pid: codeView.pid, id: s.id, sel: null })}>v{i + 1} · {stamp(s.at)}</button>)}</div>
                 )}
@@ -2623,8 +2736,8 @@ export default function App() {
                     {rows.length === 0 && <div className="cb-empty">{running ? `${first(byId.marcus.name)} is planning the file list…` : "No files yet."}</div>}
                     {rows.map(r => r.kind === "dir"
                       ? <div key={"d:" + r.key} className="cb-dir" style={{ paddingLeft: 10 + r.depth * 14 }}>{r.name}/</div>
-                      : <button key={r.key} className={"cb-file" + (sel && sel.path === r.file.path ? " on" : "")} style={{ paddingLeft: 10 + r.depth * 14 }} onClick={() => setCodeView(v => ({ ...v, sel: r.file.path }))} title={`${r.file.path} — ${FILE_STATUS[r.file.status] || r.file.status}`}>
-                          <span className={"cb-dot " + r.file.status} /><span className="cb-fname">{r.name}</span>
+                      : <button key={r.key} className={"cb-file" + (sel && sel.path === r.file.path ? " on" : "")} style={{ paddingLeft: 10 + r.depth * 14 }} onClick={() => setCodeView(v => ({ ...v, sel: r.file.path }))} title={`${r.file.path} — ${FILE_STATUS[r.file.status] || r.file.status}${r.file.gate ? ` — ${r.file.gate} gate still open` : ""}`}>
+                          <span className={"cb-dot " + r.file.status} /><span className="cb-fname">{r.name}</span>{r.file.gate ? <span className="cb-gate">{r.file.gate.replace(",", "+")} open</span> : null}
                         </button>)}
                   </div>
                   <div className="cb-prev">
@@ -3133,7 +3246,7 @@ const CSS = `
 .ic-name{font-family:var(--display);font-weight:600;font-size:14.5px;letter-spacing:-.01em;}
 .ic-role{font-size:10.5px;color:var(--muted);}
 .ic-src{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;border:1px solid var(--hair);border-radius:999px;padding:2px 7px;color:var(--muted);}
-.src-war,.src-synthesis{color:var(--gold);border-color:rgba(244,184,96,.38);}
+.src-war,.src-synthesis,.src-design,.src-design-synthesis{color:var(--gold);border-color:rgba(244,184,96,.38);}
 .src-broadcast{color:var(--teal);border-color:rgba(79,209,197,.38);}
 .src-relay{color:var(--coral);border-color:rgba(242,120,92,.42);}
 .src-signoff{color:var(--green);border-color:rgba(127,214,168,.42);}
@@ -3252,6 +3365,12 @@ const CSS = `
 .cb-dir{font-family:var(--mono);font-size:11px;color:var(--muted);padding:5px 10px;}
 .cb-file{display:flex;align-items:center;gap:7px;width:100%;text-align:left;background:none;border:none;border-left:2px solid transparent;color:var(--text);font-family:var(--mono);font-size:11.5px;padding:5px 10px;}
 .cb-fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cb-gate{margin-left:auto;font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--gold);border:1px dashed rgba(244,184,96,.5);border-radius:6px;padding:1px 5px;white-space:nowrap;}
+.war-modes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
+.war-mode{background:rgba(6,9,23,.5);border:1px solid var(--hair);color:var(--muted);border-radius:999px;padding:8px 14px;font-family:inherit;font-size:12.5px;cursor:pointer;}
+.war-mode.on{color:var(--text);border-color:var(--gold);background:rgba(244,184,96,.12);}
+.war-mode:disabled{opacity:.6;cursor:default;}
+.war-design-note{font-size:12.5px;color:var(--muted);margin:0 0 12px;line-height:1.5;}
 .cb-file:hover{background:rgba(190,205,255,.06);}
 .cb-file.on{background:rgba(127,214,168,.1);border-left-color:var(--green);}
 .cb-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--hair2);}

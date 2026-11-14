@@ -1,4 +1,5 @@
 # v1.4 end-to-end in headless Chromium: any AI link outside Claude.
+# (Updated for v1.5: the seeded project carries a Design & Brand summary, and every plan gains .gitignore.)
 # Every AI server is mocked with page.route — no real AI call, no real key.
 # Needs the built app served at http://localhost:4173/ (npm run build && npx vite preview --port 4173).
 import json, os, sys, time
@@ -8,7 +9,7 @@ URL = os.environ.get("APP_URL", "http://localhost:4173/")
 SHOTS = os.environ.get("SHOTS", "/tmp/cvb-v14-shots"); os.makedirs(SHOTS, exist_ok=True)
 now = int(time.time() * 1000)
 root = {"v": 1, "app": "Cali Valley Bots", "activeProjectId": "demo", "projectOrder": ["demo"], "projects": {"demo": {"id": "demo", "name": "Tip Jar", "brief": "A tiny tip calculator PWA for phones.",
-        "ledger": [{"id": "L1", "n": 1, "at": now, "empId": "marcus", "title": "Tip calculator v1", "decision": "Plain HTML/CSS/JS PWA, no build step", "gates": {"levi": True, "jonas": True}, "notes": "", "evidence": "Agreed in war room."}], "records": []}}}
+        "ledger": [{"id": "L1", "n": 1, "at": now, "empId": "marcus", "title": "Tip calculator v1", "decision": "Plain HTML/CSS/JS PWA, no build step", "gates": {"levi": True, "jonas": True}, "notes": "", "evidence": "Agreed in war room."}], "records": [{"id": "r_design", "ts": now, "empId": "marcus", "source": "design-synthesis", "text": "DESIGN SYSTEM — seeded for the v1.4 tests.", "corrections": []}]}}}
 PLAN = {"name": "tip-jar", "summary": "Split a bill and add a tip.", "stack": "plain HTML/CSS/JS PWA", "run": "npx serve .",
         "files": [{"path": "index.html", "owner": "alexander", "purpose": "Shell"}, {"path": "src/app.js", "owner": "alexander", "purpose": "Logic"},
                   {"path": "src/long.js", "owner": "kai", "purpose": "A file the server cuts short"}, {"path": "README.md", "owner": "elena", "purpose": "Docs"}]}
@@ -65,7 +66,7 @@ with sync_playwright() as p:
     prov = card.locator("select").first; base = card.locator("label:has-text('Base URL') input"); model = card.locator("label:has-text('Model') input")
     check(prov.input_value() == "anthropic" and base.input_value() == "" and model.input_value() == "claude-sonnet-4-6", "defaults: Anthropic, empty Base URL, Claude model (unchanged behaviour)")
     check("Calls go to https://api.anthropic.com/v1/messages" in card.inner_text(), "shows where calls go: …/v1/messages")
-    check("v1.4" in pg.inner_text("header"), "Settings header shows v1.4")
+    check("v1.5" in pg.inner_text("header"), "Settings header shows the current version (v1.5)")
     prov.select_option("openai")
     check(base.input_value() == "https://api.openai.com/v1" and model.input_value() == "", "OpenAI: Base URL preset filled, Claude model cleared")
     check("https://api.openai.com/v1/chat/completions" in card.inner_text(), "OpenAI: calls go to …/chat/completions")
@@ -105,7 +106,7 @@ with sync_playwright() as p:
     out = build(pg, 4)
     files = json.loads(pg.evaluate("localStorage.getItem('cali_valley_bots_v1')"))["projects"]["demo"]["codeBuilds"][0]["files"]
     long_status = next(f["status"] for f in files if f["path"] == "src/long.js")
-    check(long_status == "truncated" and "3 of 4 files written" in out, f"a reply stopped for length is marked cut short (OpenAI 'length' → max_tokens): src/long.js = {long_status}")
+    check(long_status == "truncated" and "4 of 5 files written" in out, f"a reply stopped for length is marked cut short (OpenAI 'length' → max_tokens): src/long.js = {long_status}")
     check(len(calls) >= 17 and all(c["auth"] is None and c["xkey"] is None for c in calls), f"{len(calls)} calls, none carried a key")
     check(all(c["body"]["messages"][0]["role"] == "system" and "system" not in c["body"] and "max_tokens" in c["body"] for c in calls), "OpenAI body: system message first, max_tokens, no top-level system")
     check(any(c["body"]["max_tokens"] >= 8000 for c in calls if "WRITE ONE FILE" in c["body"]["messages"][0]["content"]), "Build it still asks for its longer reply length")
@@ -125,7 +126,7 @@ with sync_playwright() as p:
     seed(pg, {"provider": "openai", "baseUrl": "https://api.openai.com/v1", "apiKey": SECRET, "model": "new-model"})
     pg.goto(URL); pg.click(".hero-cta")
     out = build(pg, 4)
-    check("All 4 files written." in out, "Build it completes against an OpenAI-style hosted provider")
+    check("All 5 files written." in out, "Build it completes against an OpenAI-style hosted provider")
     check(all(c["auth"] == "Bearer " + SECRET and c["xkey"] is None for c in calls), "key sent only as 'Authorization: Bearer'")
     check("max_tokens" in calls[0]["body"] and "max_completion_tokens" in calls[1]["body"] and "max_tokens" not in calls[1]["body"], "OpenAI's 400 for max_tokens → resent with max_completion_tokens")
     check(SECRET not in pg.evaluate("localStorage.getItem('cali_valley_bots_v1')"), "the key never reaches the saved record")
@@ -144,7 +145,7 @@ with sync_playwright() as p:
     seed(pg, {"provider": "openai", "baseUrl": "https://api.openai.com/v1", "apiKey": SECRET, "model": "gpt-x", "proxyUrl": "https://mock-proxy.test/v1/messages"})
     pg.goto(URL); pg.click(".hero-cta")
     out = build(pg, 4)
-    check("All 4 files written." in out and all(u == "https://mock-proxy.test/v1/messages" for u, *_ in seen), "every call went to the proxy, none to the provider")
+    check("All 5 files written." in out and all(u == "https://mock-proxy.test/v1/messages" for u, *_ in seen), "every call went to the proxy, none to the provider")
     check(all(a is None and k is None and "system" in b for _, a, k, b in seen), "proxy gets the v1.3 Anthropic-style body and no key")
     ctx.close()
 
@@ -161,7 +162,7 @@ with sync_playwright() as p:
     pg.goto(URL); pg.click(".hero-cta")
     check("Running inside Claude" in (pg.click("nav >> text=Settings") or pg.inner_text("header")), "app sees Claude storage (inside-Claude mode)")
     out = build(pg, 4)
-    check("All 4 files written." in out and seen and all(a is None and k is None and b["model"] == "claude-sonnet-4-6" for a, k, b in seen), "inside Claude: keyless Anthropic call, default model, Settings ignored")
+    check("All 5 files written." in out and seen and all(a is None and k is None and b["model"] == "claude-sonnet-4-6" for a, k, b in seen), "inside Claude: keyless Anthropic call, default model, Settings ignored")
     ctx.close()
 
     check(not errs, f"no page errors {errs[:3]}")
