@@ -49,7 +49,8 @@ ok(M.stripFence("plain\n") === "plain\n", "plain kept");
 const plan = M.normalizePlan(M.parseJSONReply('Sure:\n```json\n{"name":"My App","summary":"s","stack":"html","run":"npx serve","files":[{"path":"index.html","owner":"alexander","purpose":"p"},{"path":"index.html","owner":"kai"},{"path":"../x.js","owner":"nobody"}]}\n```'));
 ok(plan.name === "my-app", "plan name slugged");
 ok(plan.files[0].path === "README.md", "README added when missing");
-ok(plan.files.length === 3 && plan.files.filter(f => f.path === "index.html").length === 1, "duplicates removed");
+// 4 since v1.5 adds .gitignore (this check said 3 when it was written)
+ok(plan.files.length === 4 && plan.files.filter(f => f.path === "index.html").length === 1 && plan.files.some(f => f.path === ".gitignore"), "duplicates removed (.gitignore added since v1.5)");
 ok(plan.files.find(f => f.path === "x.js").owner === "alexander", "unknown owner falls back");
 const rows = M.fileTree([{ path: "src/a.js" }, { path: "README.md" }, { path: "src/lib/b.js" }]);
 ok(rows.map(r => r.key).join(",") === "src/,src/lib/,src/lib/b.js,src/a.js,README.md", "file tree: folders first");

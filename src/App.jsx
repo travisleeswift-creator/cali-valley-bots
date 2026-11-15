@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 
 /* ────────────────────────────────────────────────────────────────
-   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v2.0, built on GT Team Console v3.2)
+   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v2.1, built on GT Team Console v3.2)
    11 workers · any project / any app · individual chat · auto-relay
    chaining · MULTI-SEND · INBOX · War Room · Sign-off Ledger ·
    RECORDS (every input from every worker, per project).
@@ -55,6 +55,18 @@ import { useState, useEffect, useRef } from "react";
    · callAI still returns { text, stop }; an OpenAI "length" stop is reported as
      "max_tokens" so Build it still spots a file that was cut short.
    · Settings stay on this device only — never in the record, backup, export or Sync.
+
+   v2.1 — ONE REPO PER PROJECT, THE WHOLE PROJECT IN ONE ZIP, ATTACHED FILES (15 Nov 2026;
+   data key and shape unchanged — builds gain optional `attachments` metadata and repo links
+   gain `repoId` / `mode`; older records load as they are):
+   · The first push of a project makes its repo (as before) and records GitHub's repo id.
+     Every later build of the project lands on that repo as a new commit (base_tree, never
+     forced). Only a repo Cali Valley made, with the same id, is ever written to.
+   · Whole project zip: every build combined, latest copy of each file wins, with
+     CALI-VALLEY-MANIFEST.md. Download started + Copy instead, as everywhere else.
+   · Attach files: data and images, names kept exactly (accepted or refused, never run
+     through cleanPath), bytes on this device only — never in the record, a backup or Sync.
+   · The file-name rule below (v2.0) is approved and required.
 
    v2.0 — TRAVIS'S OK, 15 NOV 2026 (data key and shape unchanged; v1.5 records load as they are):
    · Build it keeps file names as written: ( ) route groups and [ ] dynamic routes are no longer
@@ -697,13 +709,14 @@ async function copyText(text) {
   } catch (_) { return false; }
 }
 const kb = s => `${Math.max(1, Math.round((s || "").length / 1024)).toLocaleString()} KB`;
+const kb2 = n => `${Math.max(1, Math.round((n || 0) / 1024)).toLocaleString()} KB`;
 
 /* ──────────────────────────────────────────────────────────────
    v1.3 — BUILD IT · DOWNLOAD ZIP · PUSH TO GITHUB
    Everything is inline (no zip or GitHub library), so this file still
    imports nothing but react and still pastes straight into Claude.
 ────────────────────────────────────────────────────────────── */
-const APP_VERSION = "2.0";
+const APP_VERSION = "2.1";
 const GH_TOKEN_KEY = "cali_valley_bots_github_v1";   // this browser only — never in the record, a backup, an export or Sync
 const GH_API = "https://api.github.com";
 const MAX_CODE_FILES = 24;
@@ -832,8 +845,16 @@ async function makeZip(files, { root = "", when = new Date(), compress = true } 
   return out;
 }
 
-/* ── Push to GitHub: makes a NEW repo and commits every file in one commit
-   through the git data API (blobs → tree → commit → ref).
+/* ── Push to GitHub, two ways, both through the git data API (blobs → tree → commit → ref):
+   · NEW REPO (the first push of a project, or "New repo instead"): makes a new repo
+     and commits every file in one commit, exactly as v1.3 did.
+   · NEW COMMIT (v2.1, every later push of the same project): adds one commit on top of
+     the repo Cali Valley itself made for this project. That repo is named by the
+     project's record and checked against GitHub's own repo id, so a repo that was
+     deleted and re-made under the same name, or any repo Cali Valley didn't make, is
+     never written to. The commit's tree is the repo's current tree with this build's
+     files laid on top (base_tree), and the branch moves with force:false.
+   · Attached files (data, images) travel as base64 blobs, byte for byte.
    · A name that already exists is skipped, never written to. If GitHub says
      the name was taken in the meantime (422), the next free name is tried.
    · The repo is created with GitHub's starter commit (the git data API can't
@@ -849,10 +870,10 @@ function ghFail(step, r) {
   if (r.status === 404) return new GitHubError("404", `GitHub answered "not found" (404) while ${step}.${msg} Usually the token can't see the repo — check its Repository access is All repositories.`);
   return new GitHubError(String(r.status), `GitHub error ${r.status} while ${step}.${msg}`);
 }
-async function pushFilesToGitHub({ token, baseName, description = "", isPrivate = true, files, message, fetchImpl, onStep = () => {}, waitMs = 900 }) {
+async function pushFilesToGitHub({ token, baseName, description = "", isPrivate = true, files, message, target = null, fetchImpl, onStep = () => {}, waitMs = 900 }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a));
   if (!token) throw new GitHubError("no-token", "Add a GitHub token in Settings first.");
-  const list = (files || []).filter(f => f && f.path && typeof f.content === "string");
+  const list = (files || []).filter(f => f && f.path && (typeof f.content === "string" || typeof f.base64 === "string"));
   if (!list.length) throw new GitHubError("no-files", "There are no finished files to push yet.");
   const call = async (method, path, body) => {
     let res;
@@ -873,32 +894,51 @@ async function pushFilesToGitHub({ token, baseName, description = "", isPrivate 
   if (!me.ok || !me.data || !me.data.login) throw ghFail("checking the token", me);
   const owner = me.data.login;
 
-  const base = repoSlug(baseName);
-  let repo = null;
-  for (let i = 0; i < 30 && !repo; i++) {
-    const name = i === 0 ? base : `${base.slice(0, 74)}-${i + 1}`;
-    onStep(`Checking ${owner}/${name} is free…`);
-    const ex = await call("GET", `/repos/${owner}/${name}`);
-    if (ex.status === 200) continue;                     // exists — skipped, never touched
-    if (ex.status !== 404) throw ghFail(`checking whether ${owner}/${name} exists`, ex);
-    onStep(`Creating ${owner}/${name} (${isPrivate ? "private" : "public"})…`);
-    const cr = await call("POST", "/user/repos", { name, description: String(description).slice(0, 350), private: !!isPrivate, auto_init: true, has_wiki: false });
-    if (cr.status === 201 && cr.data && cr.data.full_name) { repo = cr.data; break; }
-    if (cr.status === 422) continue;                     // name taken in the meantime (or a private repo the token can't see) — try the next
-    throw ghFail("creating the repo", cr);
-  }
-  if (!repo) throw new GitHubError("name", `Couldn't find a free repo name starting "${base}". Rename the project and try again.`);
-  const full = repo.full_name, branch = repo.default_branch || "main";
-  const made = { url: repo.html_url, fullName: full };
+  let repo = null, parent = null, baseTree = null, made = null;
+  if (target) {
+    /* v2.1 NEW COMMIT: only the repo this project's record says Cali Valley made, and only
+       if GitHub still gives it the same id. Anything else stops here, before any write. */
+    if (!target.fullName || !target.repoId) throw new GitHubError("not-ours", "This project has no repo that Cali Valley made and recorded, so there's nothing to add a commit to. Use New repo instead.");
+    onStep(`Checking ${target.fullName} is the repo Cali Valley made for this project…`);
+    const ex = await call("GET", `/repos/${target.fullName}`);
+    if (ex.status === 404) throw new GitHubError("gone", `${target.fullName} isn't on GitHub any more (deleted, or the token can't see it). Nothing was written. Use New repo instead.`);
+    if (!ex.ok || !ex.data) throw ghFail(`checking ${target.fullName}`, ex);
+    if (ex.data.id !== target.repoId) throw new GitHubError("not-ours", `${target.fullName} on GitHub isn't the repo Cali Valley made for this project — a different repo now has that name. Nothing was written. Use New repo instead.`);
+    repo = ex.data;
+    const tb = repo.default_branch || "main";
+    onStep(`Reading the latest commit on ${repo.full_name}…`);
+    const r = await call("GET", `/repos/${repo.full_name}/git/ref/heads/${tb}`);
+    if (!r.ok || !r.data || !r.data.object || !r.data.object.sha) throw ghFail(`reading the ${tb} branch of ${repo.full_name}`, r);
+    parent = r.data.object.sha;
+    const pc = await call("GET", `/repos/${repo.full_name}/git/commits/${parent}`);
+    if (!pc.ok || !pc.data || !pc.data.tree || !pc.data.tree.sha) throw ghFail(`reading the latest commit on ${repo.full_name}`, pc);
+    baseTree = pc.data.tree.sha;
+  } else {
+    const base = repoSlug(baseName);
+    for (let i = 0; i < 30 && !repo; i++) {
+      const name = i === 0 ? base : `${base.slice(0, 74)}-${i + 1}`;
+      onStep(`Checking ${owner}/${name} is free…`);
+      const ex = await call("GET", `/repos/${owner}/${name}`);
+      if (ex.status === 200) continue;                     // exists — skipped, never touched
+      if (ex.status !== 404) throw ghFail(`checking whether ${owner}/${name} exists`, ex);
+      onStep(`Creating ${owner}/${name} (${isPrivate ? "private" : "public"})…`);
+      const cr = await call("POST", "/user/repos", { name, description: String(description).slice(0, 350), private: !!isPrivate, auto_init: true, has_wiki: false });
+      if (cr.status === 201 && cr.data && cr.data.full_name) { repo = cr.data; break; }
+      if (cr.status === 422) continue;                     // name taken in the meantime (or a private repo the token can't see) — try the next
+      throw ghFail("creating the repo", cr);
+    }
+    if (!repo) throw new GitHubError("name", `Couldn't find a free repo name starting "${base}". Rename the project and try again.`);
+    made = { url: repo.html_url, fullName: repo.full_name };
 
-  onStep("Waiting for GitHub to finish setting up the repo…");
-  let parent = null;
-  for (let i = 0; i < 8 && !parent; i++) {
-    const r = await call("GET", `/repos/${full}/git/ref/heads/${branch}`);
-    if (r.ok && r.data && r.data.object && r.data.object.sha) parent = r.data.object.sha;
-    else await pause(waitMs * (i + 1));
+    onStep("Waiting for GitHub to finish setting up the repo…");
+    for (let i = 0; i < 8 && !parent; i++) {
+      const r = await call("GET", `/repos/${repo.full_name}/git/ref/heads/${repo.default_branch || "main"}`);
+      if (r.ok && r.data && r.data.object && r.data.object.sha) parent = r.data.object.sha;
+      else await pause(waitMs * (i + 1));
+    }
+    if (!parent) throw new GitHubError("init", `The repo ${repo.full_name} was made but GitHub hadn't finished setting it up, so no files went in. Download zip instead, or press Push to GitHub again — it makes a fresh repo and never writes to this one.`, made);
   }
-  if (!parent) throw new GitHubError("init", `The repo ${full} was made but GitHub hadn't finished setting it up, so no files went in. Download zip instead, or press Push to GitHub again — it makes a fresh repo and never writes to this one.`, made);
+  const full = repo.full_name, branch = repo.default_branch || "main";
 
   const tree = [];
   for (let i = 0; i < list.length; i++) {
@@ -906,7 +946,7 @@ async function pushFilesToGitHub({ token, baseName, description = "", isPrivate 
     onStep(`Uploading ${i + 1} of ${list.length}: ${f.path}`);
     let b = null;
     for (let t = 0; t < 4; t++) {
-      b = await call("POST", `/repos/${full}/git/blobs`, { content: f.content, encoding: "utf-8" });
+      b = await call("POST", `/repos/${full}/git/blobs`, typeof f.base64 === "string" ? { content: f.base64, encoding: "base64" } : { content: f.content, encoding: "utf-8" });
       if (b.status === 201) break;
       if (![404, 409, 500, 502, 503].includes(b.status)) break;
       await pause(waitMs * (t + 1));
@@ -915,14 +955,111 @@ async function pushFilesToGitHub({ token, baseName, description = "", isPrivate 
     tree.push({ path: f.path, mode: "100644", type: "blob", sha: b.data.sha });
   }
   onStep("Writing the commit…");
-  const tr = await call("POST", `/repos/${full}/git/trees`, { tree });   // no base_tree: the repo holds exactly these files
+  // new repo: no base_tree, so the repo holds exactly these files. New commit: the repo's
+  // current tree with this build's files laid on top — nothing already there is dropped.
+  const tr = await call("POST", `/repos/${full}/git/trees`, baseTree ? { base_tree: baseTree, tree } : { tree });
   if (tr.status !== 201 || !tr.data || !tr.data.sha) throw Object.assign(ghFail("building the file tree", tr), made);
   const cm = await call("POST", `/repos/${full}/git/commits`, { message: message || `Initial build from ${APP_NAME}`, tree: tr.data.sha, parents: [parent] });
   if (cm.status !== 201 || !cm.data || !cm.data.sha) throw Object.assign(ghFail("writing the commit", cm), made);
   const rf = await call("PATCH", `/repos/${full}/git/refs/heads/${branch}`, { sha: cm.data.sha, force: false });
+  if (target && rf.status === 422) throw new GitHubError("moved", `Someone pushed to ${full} while this push was running, so the branch had moved on. Nothing was overwritten — press Push again to add this build on top.`);
   if (!rf.ok) throw Object.assign(ghFail("moving the branch to the new commit", rf), made);
   onStep("Done.");
-  return { url: repo.html_url, fullName: full, private: !!repo.private, branch, commitSha: cm.data.sha, files: list.length };
+  return { url: repo.html_url, fullName: full, private: !!repo.private, branch, commitSha: cm.data.sha, files: list.length, repoId: repo.id, mode: target ? "commit" : "new" };
+}
+
+/* ──────────────────────────────────────────────────────────────
+   v2.1 — THE PROJECT REPO, THE WHOLE-PROJECT ZIP, ATTACHED FILES
+────────────────────────────────────────────────────────────── */
+
+/* The repo a project pushes to: the newest repo Cali Valley itself made for any build of
+   this project, recorded with GitHub's repo id. Links from v1.3–v2.0 pushes carry no id,
+   so they are never written to again — the next push makes a fresh repo, recorded properly. */
+function projectRepoOf(p) {
+  const made = ((p && p.codeBuilds) || []).flatMap(b => (b.repos || []).filter(r => r && r.madeByApp && r.mode === "new" && r.repoId && r.fullName));
+  return made.sort((a, b) => (b.at || 0) - (a.at || 0))[0] || null;
+}
+
+/* Attached files keep their names exactly as given: a name is accepted or refused, never
+   rewritten (cleanPath is only for file names the AI wrote). Refused: absolute or drive
+   paths, backslashes, control characters, empty, "." or ".." parts, anything inside .git. */
+const MAX_ATTACH_BYTES = 20 * 1024 * 1024;
+function attachPath(folder, name) {
+  const dir = String(folder || "").trim().replace(/^\/+|\/+$/g, "");
+  const raw = [dir, String(name || "")].filter(Boolean).join("/");
+  if (!raw) return { ok: false, why: "it has no name" };
+  if (raw.length > 250) return { ok: false, why: "the path is longer than 250 characters" };
+  if (/[\\\u0000-\u001f\u007f]/.test(raw) || /^[a-z]:/i.test(raw)) return { ok: false, why: "it has a backslash, a drive letter or a control character" };
+  const parts = raw.split("/");
+  if (parts.some(x => !x || x === "." || x === "..")) return { ok: false, why: "it has an empty, \".\" or \"..\" part" };
+  if (parts[0] === ".git") return { ok: false, why: "nothing can go inside .git" };
+  return { ok: true, path: raw };
+}
+
+/* Attached files' bytes stay on this device, outside the saved record, under their own
+   key (like the GitHub token): the record, a backup, an export and Sync carry only each
+   file's name, size and type. If the browser's storage is full, the file is held for this
+   session only and the code view says so. */
+const ATT_KEY = "cali_valley_bots_files_v1";
+const ATT_MEM = new Map();
+const attKey = (buildId, path) => `${ATT_KEY}:${buildId}:${path}`;
+const attStore = {
+  async put(buildId, path, b64v) {
+    ATT_MEM.set(attKey(buildId, path), b64v);
+    try { await store.set(attKey(buildId, path), b64v); return true; } catch (_) { return false; }
+  },
+  async get(buildId, path) {
+    const k = attKey(buildId, path);
+    if (ATT_MEM.has(k)) return ATT_MEM.get(k);
+    try { const v = await store.get(k); if (v) ATT_MEM.set(k, v); return v || null; } catch (_) { return null; }
+  },
+  async drop(buildId, path) {
+    const k = attKey(buildId, path); ATT_MEM.delete(k);
+    try {
+      if (hasClaudeStorage()) { if (typeof window.storage.delete === "function") await window.storage.delete(k); }
+      else window.localStorage.removeItem(k);
+    } catch (_) {}
+  },
+};
+const b64ToBytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+/* Every build of a project laid on top of each other, oldest first, so a later build's
+   copy of a file replaces an earlier one; each build's attached files go on after its
+   written files. bytesOf(buildId, path) gives an attached file's bytes, or null when they
+   aren't on this device. Returns the files (with which build each came from) and any
+   attached files that are missing here. */
+function combineProject(p, bytesOf) {
+  const byPath = new Map(), missing = [];
+  const builds = [...((p && p.codeBuilds) || [])].sort((a, b) => (a.at || 0) - (b.at || 0));
+  const versions = {};
+  let used = 0;
+  builds.forEach(b => {
+    versions[b.ledgerId] = (versions[b.ledgerId] || 0) + 1;
+    const from = `Build #${b.ledgerN} · ${b.title}${versions[b.ledgerId] > 1 ? ` (v${versions[b.ledgerId]})` : ""}`;
+    const written = (b.files || []).filter(f => f.content);
+    const att = b.attachments || [];
+    if (!written.length && !att.length) return;
+    used++;
+    written.forEach(f => byPath.set(f.path, { path: f.path, content: f.content, from, kind: "written", buildId: b.id }));
+    att.forEach(a => {
+      const bytes = bytesOf(b.id, a.path);
+      if (!bytes) { missing.push({ path: a.path, from }); return; }
+      byPath.set(a.path, { path: a.path, content: bytes, from, kind: "attached", buildId: b.id });
+    });
+  });
+  const files = [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
+  return { files, missing, builds: used };
+}
+function projectManifest(name, combined, when = new Date()) {
+  const cell = t => String(t).replace(/\|/g, "\\|");
+  return [
+    `# ${name} — whole project`, "",
+    `Made by ${APP_NAME} v${APP_VERSION} on ${when.toISOString().slice(0, 10)}: ${combined.files.length} files from ${combined.builds} build${combined.builds === 1 ? "" : "s"}. Builds are laid on top of each other, oldest first, so a later build's copy of a file replaces an earlier one.`, "",
+    "| File | From | How |", "|---|---|---|",
+    ...combined.files.map(f => `| ${cell(f.path)} | ${cell(f.from)} | ${f.kind === "attached" ? "attached by the operator" : "written by the team"} |`),
+    ...(combined.missing.length ? ["", "## Attached files not on this device (not included)", "", ...combined.missing.map(m => `- ${m.path} — ${m.from}`)] : []),
+    "",
+  ].join("\n");
 }
 
 const currentText = r => (r.corrections && r.corrections.length ? r.corrections[r.corrections.length - 1].text : r.text) || "";
@@ -1145,6 +1282,24 @@ export default function App() {
   const [ghPrivate, setGhPrivate] = useState(true);
   const [ghBusy, setGhBusy] = useState(false);
   const [ghStep, setGhStep] = useState("");
+  const [attFolder, setAttFolder] = useState("");     // v2.1: folder for attached files ("" = the top of the project)
+  const [attBusy, setAttBusy] = useState(false);
+  const [attHere, setAttHere] = useState({});         // "buildId:path" → true/false: are an attached file's bytes on this device?
+  const attInputRef = useRef(null);
+  /* when a build opens in the code view, check which attached files' bytes are on this device */
+  useEffect(() => {
+    if (!codeView) return;
+    const cp = dataRef.current && dataRef.current.projects[codeView.pid];
+    const cb = cp && (cp.codeBuilds || []).find(x => x.id === codeView.id);
+    if (!cb || !(cb.attachments || []).length) return;
+    let live = true;
+    (async () => {
+      const m = {};
+      for (const a of cb.attachments) m[`${cb.id}:${a.path}`] = !!(await attStore.get(cb.id, a.path));
+      if (live) setAttHere(h => ({ ...h, ...m }));
+    })();
+    return () => { live = false; };
+  }, [codeView && codeView.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const scrollRef = useRef(null);
   const fileRef = useRef(null);
@@ -1806,7 +1961,9 @@ export default function App() {
     return { name: `${codeName(b)}_source.txt`, content: sourceBundle(`${P.name} — build #${b.ledgerN}: ${b.title}`, files), type: "text/plain", label: `Build #${b.ledgerN} source (${files.length} files)`, what: `${files.length} files as one text file` };
   };
   async function downloadZip(b) {
-    const files = b.files.filter(f => f.content);
+    const atts = await attachmentFiles(b);
+    const attPaths = new Set(atts.files.map(f => f.path));
+    const files = [...b.files.filter(f => f.content && !attPaths.has(f.path)), ...atts.files.map(f => ({ path: f.path, content: b64ToBytes(f.base64) }))];
     if (!files.length) { setDataNote("No files written yet — nothing to zip."); return; }
     const name = `${codeName(b)}.zip`;
     const again = { label: "Copy instead", run: () => copyDoc(() => bundleDoc(b)) };
@@ -1816,34 +1973,142 @@ export default function App() {
     try { download(name, bytes, "application/zip"); }
     catch (_) { setDataNote(`This browser blocked the download of ${name}. Copy it instead — nothing was lost.`, [again]); return; }
     const rough = b.files.length - b.files.filter(f => f.status === "done").length;
-    setDataNote(`Download started — ${name} (${files.length} files, ${Math.max(1, Math.round(bytes.length / 1024)).toLocaleString()} KB).${rough ? ` ${rough} file${rough === 1 ? " is" : "s are"} unfinished or cut short — marked in the code view.` : ""} If no file appeared, copy it instead.`, [again]);
+    setDataNote(`Download started — ${name} (${files.length} files${atts.files.length ? `, ${atts.files.length} of them attached` : ""}, ${Math.max(1, Math.round(bytes.length / 1024)).toLocaleString()} KB).${rough ? ` ${rough} file${rough === 1 ? " is" : "s are"} unfinished or cut short — marked in the code view.` : ""}${atts.missing.length ? ` Not on this device, so not in the zip: ${atts.missing.join(", ")}.` : ""} If no file appeared, copy it instead.`, [again]);
+  }
+
+  /* ── v2.1 Whole-project zip: every build of the project laid on top of each other
+     (oldest first, so the latest copy of each file wins), plus every attached file, plus
+     CALI-VALLEY-MANIFEST.md saying which build each file came from. Same "Download
+     started" + Copy instead pattern; the copy is the text files as one document. ── */
+  async function projectBytes(proj) {
+    const m = new Map();
+    for (const b of proj.codeBuilds || []) for (const a of b.attachments || []) {
+      const v = await attStore.get(b.id, a.path);
+      if (v) m.set(`${b.id}:${a.path}`, b64ToBytes(v));
+    }
+    return (id, path) => m.get(`${id}:${path}`) || null;
+  }
+  const projectRoot = proj => {
+    const named = [...(proj.codeBuilds || [])].sort((a, b) => (b.at || 0) - (a.at || 0)).find(b => b.plan && b.plan.name);
+    return repoSlug(named ? named.plan.name : proj.name);
+  };
+  const projectBundleDoc = ppid => {
+    const proj = dataRef.current.projects[ppid]; if (!proj) return null;
+    const c = combineProject(proj, () => null);
+    const att = (proj.codeBuilds || []).flatMap(b => (b.attachments || []).map(a => a.path));
+    return { name: `${projectRoot(proj)}_whole_project_source.txt`, content: sourceBundle(`${proj.name} — whole project`, c.files) + (att.length ? `\n(Attached files are not in this text copy — the zip has them: ${att.join(", ")})\n` : ""), type: "text/plain", label: `Whole project (${c.files.length} text files)`, what: `${c.files.length} files as one text file` };
+  };
+  async function downloadProjectZip(ppid) {
+    const proj = dataRef.current.projects[ppid]; if (!proj) return;
+    const combined = combineProject(proj, await projectBytes(proj));
+    if (!combined.files.length) { setDataNote("No build in this project has written any files yet — nothing to zip."); return; }
+    const root = projectRoot(proj), name = `${root}-whole-project.zip`;
+    const again = { label: "Copy instead", run: () => copyDoc(() => projectBundleDoc(ppid)) };
+    let bytes;
+    try { bytes = await makeZip([...combined.files.map(f => ({ path: f.path, content: f.content })), { path: "CALI-VALLEY-MANIFEST.md", content: projectManifest(proj.name, combined) }], { root }); }
+    catch (_) { setDataNote("This browser couldn't make the zip. Copy the files instead — nothing was lost.", [again]); return; }
+    try { download(name, bytes, "application/zip"); }
+    catch (_) { setDataNote(`This browser blocked the download of ${name}. Copy it instead — nothing was lost.`, [again]); return; }
+    const att = combined.files.filter(f => f.kind === "attached").length;
+    setDataNote(`Download started — ${name} (${combined.files.length} files from ${combined.builds} build${combined.builds === 1 ? "" : "s"}${att ? `, ${att} attached` : ""}, ${Math.max(1, Math.round(bytes.length / 1024)).toLocaleString()} KB; CALI-VALLEY-MANIFEST.md says which build each file came from).${combined.missing.length ? ` Not on this device, so not in the zip: ${combined.missing.map(m => m.path).join(", ")}.` : ""} If no file appeared, copy it instead.`, [again]);
+  }
+
+  /* ── v2.1 Attached files: data and images the team didn't write (a questionnaire file,
+     PNGs). Names are kept exactly as given — accepted or refused, never rewritten. The
+     bytes stay on this device; the record keeps name, size and type. An attached file can
+     be removed until it has been pushed; after that it is part of a commit and stays. ── */
+  async function attachmentFiles(b) {
+    const files = [], missing = [];
+    for (const a of b.attachments || []) {
+      const v = await attStore.get(b.id, a.path);
+      if (v) files.push({ path: a.path, base64: v }); else missing.push(a.path);
+    }
+    return { files, missing };
+  }
+  async function attachFiles(bpid, b, fileList) {
+    const picked = Array.from(fileList || []); if (!picked.length) return;
+    setAttBusy(true);
+    const added = [], refused = [];
+    try {
+      for (const file of picked) {
+        const ap = attachPath(attFolder, file.name);
+        if (!ap.ok) { refused.push(`${file.name} (${ap.why})`); continue; }
+        if (file.size > MAX_ATTACH_BYTES) { refused.push(`${ap.path} (over ${MAX_ATTACH_BYTES / 1024 / 1024} MB)`); continue; }
+        const prior = ((getBuild(bpid, b.id) || {}).attachments || []).find(a => a.path === ap.path);
+        if (prior && prior.pushedAt) { refused.push(`${ap.path} (already pushed with this build — attach it to a later build)`); continue; }
+        let bytes;
+        try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (_) { refused.push(`${ap.path} (this browser couldn't read it)`); continue; }
+        const kept = await attStore.put(b.id, ap.path, bytesToB64(bytes));
+        const meta = { path: ap.path, size: bytes.length, type: file.type || "", at: Date.now(), kept: kept ? "device" : "session" };
+        updBuild(bpid, b.id, x => ({ ...x, attachments: [...(x.attachments || []).filter(a => a.path !== ap.path), meta] }));
+        added.push(meta);
+      }
+    } finally { setAttBusy(false); if (attInputRef.current) attInputRef.current.value = ""; }
+    if (added.length) {
+      addRecord(bpid, { empId: "you", source: "codebuild", text: `Attached ${added.length} file${added.length === 1 ? "" : "s"} to build #${b.ledgerN} "${b.title}": ${added.map(a => `${a.path} (${kb2(a.size)})`).join(", ")}. Names kept exactly as given.`, buildId: b.id });
+      setAttHere(h => ({ ...h, ...Object.fromEntries(added.map(a => [`${b.id}:${a.path}`, true])) }));
+    }
+    const session = added.filter(a => a.kept === "session");
+    setDataNote([
+      added.length ? `Attached ${added.map(a => a.path).join(", ")}. ${added.length === 1 ? "It goes" : "They go"} into Push to GitHub, Download zip and the whole-project zip.` : "",
+      session.length ? `This browser's storage is full, so ${session.map(a => a.path).join(", ")} ${session.length === 1 ? "is" : "are"} held for this session only — push or zip before closing the page.` : "",
+      refused.length ? `Not attached: ${refused.join("; ")}.` : "",
+    ].filter(Boolean).join(" "));
+  }
+  async function removeAttachment(bpid, b, a) {
+    if (a.pushedAt) { setDataNote(`${a.path} is already in a commit on GitHub, so it stays with this build.`); return; }
+    updBuild(bpid, b.id, x => ({ ...x, attachments: (x.attachments || []).filter(y => y.path !== a.path) }));
+    await attStore.drop(b.id, a.path);
+    addRecord(bpid, { empId: "you", source: "codebuild", text: `Removed attached file ${a.path} from build #${b.ledgerN} "${b.title}" before it was pushed.`, buildId: b.id });
+    setDataNote(`Removed ${a.path} from this build. It had not been pushed.`);
   }
   function copyFile(f) { copyDoc(() => ({ name: f.path.split("/").pop(), content: f.content, type: "text/plain", label: f.path, what: f.path })); }
 
-  /* ── v1.3 Push to GitHub — a new repo, one commit, never an existing repo ── */
-  async function pushBuild(bpid, b) {
+  /* ── Push to GitHub. v1.3: a new repo, one commit, never an existing repo.
+     v2.1: once a push has made this project's repo, later builds land on it as new
+     commits (checked by GitHub's repo id, never forced). "New repo instead" makes a fresh
+     repo, which then becomes the project's repo. Attached files go in as exact bytes. ── */
+  async function pushBuild(bpid, b, { fresh = false } = {}) {
     const token = ghToken.get();
     if (!token) { setDataNote("Push to GitHub needs a GitHub token. Open Settings → GitHub, paste a fine-grained token and press Save token.", [openSettingsAct]); return; }
     if (ghBusy || codeRunning) return;
-    const files = b.files.filter(f => f.content).map(f => ({ path: f.path, content: f.content }));
+    b = getBuild(bpid, b.id) || b;
+    const atts = await attachmentFiles(b);
+    if (atts.missing.length) {
+      setDataNote(`Not pushed: ${atts.missing.join(", ")} ${atts.missing.length === 1 ? "is" : "are"} attached to this build but not on this device (attached on another device, or held for a session that has ended). Attach ${atts.missing.length === 1 ? "it" : "them"} again, or remove ${atts.missing.length === 1 ? "it" : "them"}, then push. Nothing was sent.`);
+      return;
+    }
+    const attPaths = new Set(atts.files.map(f => f.path));
+    const files = [...b.files.filter(f => f.content && !attPaths.has(f.path)).map(f => ({ path: f.path, content: f.content })), ...atts.files];
     const proj = dataRef.current.projects[bpid];
+    const projRepo = fresh ? null : projectRepoOf(proj);
     setGhBusy(true); setGhStep("Starting…");
     try {
       const res = await pushFilesToGitHub({
         token, isPrivate: ghPrivate, files, onStep: setGhStep,
+        target: projRepo ? { fullName: projRepo.fullName, repoId: projRepo.repoId } : null,
         baseName: codeName(b),
         description: `${proj ? proj.name : P.name} — build #${b.ledgerN}: ${b.title} (made with ${APP_NAME})`,
-        message: `Build #${b.ledgerN}: ${b.title}\n\nGenerated by ${APP_NAME} v${APP_VERSION} from the signed-off plan.`,
+        message: `Build #${b.ledgerN}: ${b.title}\n\nGenerated by ${APP_NAME} v${APP_VERSION} from the signed-off plan.${atts.files.length ? `\nAttached by the operator (names kept as given): ${atts.files.map(f => f.path).join(", ")}.` : ""}`,
       });
-      const entry = { url: res.url, fullName: res.fullName, private: res.private, at: Date.now(), files: res.files, commit: res.commitSha };
-      updBuild(bpid, b.id, x => ({ ...x, repos: [...(x.repos || []), entry], pushError: "" }));
-      addRecord(bpid, { empId: "you", source: "codebuild", text: `Pushed build #${b.ledgerN} "${b.title}" to GitHub: ${res.url} (${res.private ? "private" : "public"}, ${res.files} files, one commit).`, buildId: b.id });
-      setDataNote(`Pushed to GitHub — new ${res.private ? "private" : "public"} repo ${res.fullName} with ${res.files} files in one commit.`, [{ label: "Open repo", run: () => window.open(res.url, "_blank", "noopener,noreferrer") }]);
+      const commitUrl = `${res.url}/commit/${res.commitSha}`;
+      const entry = { url: res.mode === "commit" ? commitUrl : res.url, repoUrl: res.url, fullName: res.fullName, private: res.private, at: Date.now(), files: res.files, commit: res.commitSha, mode: res.mode, madeByApp: true, ...(res.repoId ? { repoId: res.repoId } : {}), ...(atts.files.length ? { attached: atts.files.length } : {}) };
+      updBuild(bpid, b.id, x => ({ ...x, repos: [...(x.repos || []), entry], pushError: "", attachments: (x.attachments || []).map(a => attPaths.has(a.path) ? { ...a, pushedAt: entry.at } : a) }));
+      const att = atts.files.length ? ` including ${atts.files.length} attached` : "";
+      if (res.mode === "commit") {
+        addRecord(bpid, { empId: "you", source: "codebuild", text: `Pushed build #${b.ledgerN} "${b.title}" to GitHub as a new commit on ${res.fullName}: ${commitUrl} (${res.files} files${att}, on top of what was already there; nothing force-pushed).`, buildId: b.id });
+        setDataNote(`Pushed to GitHub — a new commit on ${res.fullName} with ${res.files} files${att}, on top of what was already there. Nothing was overwritten or force-pushed.`, [{ label: "Open commit", run: () => window.open(commitUrl, "_blank", "noopener,noreferrer") }]);
+      } else {
+        addRecord(bpid, { empId: "you", source: "codebuild", text: `Pushed build #${b.ledgerN} "${b.title}" to GitHub: ${res.url} (${res.private ? "private" : "public"}, ${res.files} files${att}, one commit).`, buildId: b.id });
+        setDataNote(`Pushed to GitHub — new ${res.private ? "private" : "public"} repo ${res.fullName} with ${res.files} files in one commit.${res.repoId ? " Later builds of this project push here as new commits." : ""}`, [{ label: "Open repo", run: () => window.open(res.url, "_blank", "noopener,noreferrer") }]);
+      }
     } catch (err) {
       const msg = String(err.message || "unknown error");
       updBuild(bpid, b.id, x => ({ ...x, pushError: msg }));
-      setDataNote(`Push to GitHub failed: ${msg}${err.url ? ` An empty repo was left at ${err.url} — nothing was overwritten.` : " Nothing was created or changed on GitHub."}`.replace("failed: Couldn't", "failed — couldn't"),
-        ["401", "403", "404", "no-token"].includes(err.code) ? [openSettingsAct] : null);
+      const tail = err.url ? ` An empty repo was left at ${err.url} — nothing was overwritten.` : /Nothing was (written|overwritten)/.test(msg) ? "" : " Nothing was created or changed on GitHub.";
+      const acts = ["401", "403", "404", "no-token"].includes(err.code) ? [openSettingsAct]
+        : ["gone", "not-ours"].includes(err.code) ? [{ label: "New repo instead", run: () => pushBuild(bpid, b, { fresh: true }) }] : null;
+      setDataNote(`Push to GitHub failed: ${msg}${tail}`.replace("failed: Couldn't", "failed — couldn't"), acts);
     } finally { setGhBusy(false); setGhStep(""); }
   }
 
@@ -2429,6 +2694,7 @@ export default function App() {
               </div>
               <span className="xgrp"><button className="clear go-exp" onClick={downloadAllBuilds} title="Download every signed-off build on this project as one Markdown file">All builds</button><button className="clear go-exp cp" onClick={copyAllBuilds} aria-label="Copy all builds" title="Copy every signed-off build as Markdown"><Icon name="copy" size={13} /></button></span>
               <span className="xgrp"><button className="clear go-exp" onClick={exportLedgerMarkdown} title="Download the ledger as Markdown">Export Markdown</button><button className="clear go-exp cp" onClick={copyLedgerMarkdown} aria-label="Copy ledger" title="Copy the ledger as Markdown"><Icon name="copy" size={13} /></button></span>
+              {(P.codeBuilds || []).some(x => (x.files || []).some(f => f.content) || (x.attachments || []).length) && <span className="xgrp"><button className="clear go-exp" onClick={() => downloadProjectZip(pid)} title="Every build of this project combined, plus attached files, in one zip">Whole project zip</button><button className="clear go-exp cp" onClick={() => copyDoc(() => projectBundleDoc(pid))} aria-label="Copy the whole project as text" title="Copy every text file of the whole project as one document"><Icon name="copy" size={13} /></button></span>}
             </header>
             <div className="scroll" ref={scrollRef}>
               <div className="filters">
@@ -2722,7 +2988,9 @@ export default function App() {
           const sel = b.files.find(f => f.path === codeView.sel) || b.files[0];
           const owner = sel && byId[sel.owner];
           const rows = fileTree(b.files);
-          const hasContent = b.files.some(f => f.content);
+          const hasContent = b.files.some(f => f.content) || (b.attachments || []).length > 0;
+          const projRepo = projectRepoOf(cp);
+          const projHasFiles = (cp.codeBuilds || []).some(x => (x.files || []).some(f => f.content) || (x.attachments || []).length);
           const FILE_STATUS = { pending: "waiting", writing: "writing…", done: "done", truncated: "cut short", failed: "failed" };
           const statusLine = running ? (codeStep || "Working…")
             : b.status === "done" ? `All ${n} files written.`
@@ -2772,8 +3040,30 @@ export default function App() {
                   </div>
                 </div>
                 {(b.repos || []).length > 0 && (
-                  <div className="cb-repos"><span>On GitHub:</span>{b.repos.map(r => <a key={r.url} href={r.url} target="_blank" rel="noopener noreferrer">{r.fullName}{r.private ? " (private)" : " (public)"}</a>)}</div>
+                  <div className="cb-repos"><span>On GitHub:</span>{b.repos.map(r => <a key={r.url} href={r.url} target="_blank" rel="noopener noreferrer">{r.fullName}{r.mode === "commit" && r.commit ? ` · commit ${String(r.commit).slice(0, 7)}` : r.private ? " (private)" : " (public)"}</a>)}</div>
                 )}
+                {projRepo && <div className="cb-repos cb-projrepo"><span>Project repo:</span><a href={projRepo.repoUrl || projRepo.url} target="_blank" rel="noopener noreferrer">{projRepo.fullName}</a><span>— made by Cali Valley; every later build of this project pushes here as a new commit.</span></div>}
+                <div className="cb-att" aria-label="Attached files">
+                  <div className="cb-att-h">
+                    <b>Attached files</b>
+                    <span className="cb-att-sub">Data and images the team didn't write — kept byte for byte, names never changed. They go into Push to GitHub and both zips.</span>
+                  </div>
+                  {(b.attachments || []).map(a => {
+                    const here = attHere[`${b.id}:${a.path}`];
+                    return (
+                      <div key={a.path} className="cb-att-row">
+                        <span className="cb-path">{a.path}</span>
+                        <span className="cb-att-meta">{kb2(a.size)}{a.pushedAt ? " · pushed" : ""}{here === false ? " · not on this device — attach again" : a.kept === "session" ? " · this session only" : ""}</span>
+                        {!a.pushedAt && <button className="ic-btn ghost" onClick={() => removeAttachment(codeView.pid, b, a)} disabled={ghBusy}>Remove</button>}
+                      </div>
+                    );
+                  })}
+                  <div className="cb-att-add">
+                    <input className="cb-att-dir" value={attFolder} onChange={ev => setAttFolder(ev.target.value)} placeholder="Folder in the project, e.g. src/data (blank = top)" aria-label="Folder for attached files" />
+                    <input ref={attInputRef} type="file" multiple hidden onChange={ev => attachFiles(codeView.pid, b, ev.target.files)} />
+                    <button className="mf ghost" onClick={() => attInputRef.current && attInputRef.current.click()} disabled={attBusy || ghBusy || running}>{attBusy ? "Attaching…" : "Attach files"}</button>
+                  </div>
+                </div>
                 {ghBusy && ghStep && <div className="cb-gh">{ghStep}</div>}
                 {!ghBusy && b.pushError && <div className="cb-err cb-pusherr">Last push failed: {b.pushError}</div>}
                 {dataNote && <div className="cb-note" role="status"><span>{dataNote}</span>{noteActs && noteActs.map(a => <button key={a.label} className="note-act" onClick={a.run}>{a.label}</button>)}</div>}
@@ -2784,8 +3074,10 @@ export default function App() {
                   {!running && le && codeView.pid === pid && <button className="mf ghost" onClick={() => startCodeBuild(le)} disabled={locked} title="Write a fresh version — this one is kept">Build again</button>}
                   <span className="cb-spacer" />
                   <span className="xgrp"><button className="mf ghost" onClick={() => downloadZip(b)} disabled={!hasContent}>Download zip</button><button className="mf ghost cp" onClick={() => copyDoc(() => bundleDoc(b))} disabled={!hasContent} aria-label="Copy every file as text" title="Copy every file as one text document"><Icon name="copy" size={13} /></button></span>
-                  <label className="cb-priv" title="Private repos are only visible to you"><input type="checkbox" checked={ghPrivate} onChange={ev => setGhPrivate(ev.target.checked)} /> Private repo</label>
-                  <button className="mf go" onClick={() => pushBuild(codeView.pid, b)} disabled={!hasContent || running || ghBusy}>{ghBusy ? "Pushing…" : "Push to GitHub"}</button>
+                  <span className="xgrp"><button className="mf ghost" onClick={() => downloadProjectZip(codeView.pid)} disabled={!projHasFiles} title="Every build of this project combined, plus attached files, in one zip">Whole project zip</button><button className="mf ghost cp" onClick={() => copyDoc(() => projectBundleDoc(codeView.pid))} disabled={!projHasFiles} aria-label="Copy the whole project as text" title="Copy every text file of the whole project as one document"><Icon name="copy" size={13} /></button></span>
+                  {!projRepo && <label className="cb-priv" title="Private repos are only visible to you"><input type="checkbox" checked={ghPrivate} onChange={ev => setGhPrivate(ev.target.checked)} /> Private repo</label>}
+                  {projRepo && <button className="mf ghost" onClick={() => pushBuild(codeView.pid, b, { fresh: true })} disabled={!hasContent || running || ghBusy} title="Make a fresh repo for this build; later builds then push there">New repo instead</button>}
+                  <button className="mf go" onClick={() => pushBuild(codeView.pid, b)} disabled={!hasContent || running || ghBusy} title={projRepo ? `Adds this build as a new commit on ${projRepo.fullName}` : "Makes a new repo with this build in one commit"}>{ghBusy ? "Pushing…" : projRepo ? `Push to ${projRepo.fullName.split("/").pop()} (new commit)` : "Push to GitHub"}</button>
                 </div>
               </div>
             </div>
@@ -3410,6 +3702,14 @@ const CSS = `
 .cb-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#A9EFE6;background:rgba(79,209,197,.09);border:1px solid rgba(79,209,197,.28);border-radius:11px;padding:8px 11px;margin-bottom:10px;line-height:1.45;}
 .cb-note span{flex:1;min-width:200px;}
 .cb-foot{flex-wrap:wrap;align-items:center;justify-content:flex-start;}
+.cb-projrepo span:last-child{color:var(--muted);}
+.cb-att{border:1px solid var(--hair);background:var(--panel);border-radius:11px;padding:8px 11px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px;font-size:12px;}
+.cb-att-h{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;}
+.cb-att-sub{color:var(--muted);}
+.cb-att-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+.cb-att-meta{color:var(--muted);flex:1;min-width:120px;}
+.cb-att-add{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+.cb-att-dir{flex:1;min-width:200px;background:transparent;color:inherit;border:1px solid var(--hair2);border-radius:9px;padding:7px 10px;font:inherit;font-size:12px;}
 .cb-spacer{flex:1;}
 .cb-priv{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;}
 .cb-priv input{accent-color:var(--green);width:15px;height:15px;}

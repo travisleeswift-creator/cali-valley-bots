@@ -1,6 +1,6 @@
 # v1.3 end-to-end in headless Chromium: AI and GitHub are both mocked with
 # page.route — no real AI call, no real GitHub call, no real token.
-import json, time, subprocess, os, sys
+import re, json, time, subprocess, os, sys
 from playwright.sync_api import sync_playwright
 URL = "http://localhost:4173/"
 FAKE = "github_pat_FAKE_E2E_ONLY_1234"
@@ -58,14 +58,19 @@ with sync_playwright() as p:
     pg.fill("input[placeholder='github_pat_…']", FAKE); pg.click("button:has-text('Save token')")
     check("github_pat_…1234" in pg.inner_text(".set-card >> nth=1").lower(), "token saved and masked (github_pat_…1234)")
     check(FAKE not in pg.inner_text("body"), "full token never shown")
-    check("v1.3" in pg.inner_text("header"), "Settings header shows v1.3")
+    ver = re.search(r'const APP_VERSION = "([^"]+)"', open("src/App.jsx").read()).group(1)
+    check(f"v{ver}" in pg.inner_text("header"), f"Settings header shows the current version (v{ver}, read from App.jsx; this check said v1.3 when it was written)")
     pg.screenshot(path=f"{SHOTS}/settings-github.png")
     pg.click("nav >> text=Ledger"); pg.click("text=Build it")
+    # since v1.5 Build it asks for the Design & Brand round first; this v1.3 test builds without it
+    pg.wait_for_timeout(400)
+    if pg.locator("button:has-text('Build without it')").count(): pg.click("button:has-text('Build without it')")
     pg.wait_for_selector(".code-modal")
     pg.wait_for_selector(".cb-file", timeout=10000); pg.screenshot(path=f"{SHOTS}/code-progress.png")
-    pg.wait_for_selector("text=All 6 files written.", timeout=30000)
+    # 7 files since v1.5: the plan's 5 + README + .gitignore (this test said 6 when it was written)
+    pg.wait_for_selector("text=All 7 files written.", timeout=30000)
     names = pg.locator(".cb-file").all_inner_texts()
-    check(len(names)==6 and "README.md" in names, f"6 files in tree incl. README added: {names}")
+    check(len(names)==7 and "README.md" in names and ".gitignore" in names, f"7 files in tree incl. README and .gitignore added: {names}")
     pg.click(".cb-file >> text=app.js")
     check("console.log('src/app.js')" in pg.inner_text(".cb-code"), "preview shows the file (fence stripped)")
     check(pg.locator(".cb-dir").all_inner_texts()==["src/"], "folders shown in tree")
@@ -79,12 +84,12 @@ with sync_playwright() as p:
     try: pg.wait_for_selector(".cb-repos a", timeout=10000)
     except Exception:
         pg.screenshot(path=f"{SHOTS}/push-debug.png"); print("NOTE:", pg.inner_text(".code-modal")[-600:]); print(gh_calls); raise
-    check("Pushed to GitHub — new private repo tony/tip-jar-2 with 6 files in one commit" in pg.inner_text(".cb-note"), "push: new private repo tony/tip-jar-2 (tip-jar existed, skipped)")
+    check("Pushed to GitHub — new private repo tony/tip-jar-2 with 7 files in one commit" in pg.inner_text(".cb-note"), "push: new private repo tony/tip-jar-2 (tip-jar existed, skipped)")
     check(not any(m!="GET" and "/repos/tony/tip-jar/" in u for m,u,_,_ in gh_calls), "existing tony/tip-jar never written to")
     check(all(a=="Bearer "+FAKE for _,_,a,_ in gh_calls), "fake token only in Authorization header")
     pg.screenshot(path=f"{SHOTS}/pushed.png")
     pg.click(".modal-x")
-    check("Code · 6 files" in pg.inner_text(".led-card"), "ledger card shows Code · 6 files")
+    check("Code · 7 files" in pg.inner_text(".led-card"), "ledger card shows Code · 7 files")
     # backups / storage never carry the token, but do carry the build
     with pg.expect_download() as dl2:
         pg.click("nav >> text=Settings"); pg.click("text=Export full backup")
@@ -97,9 +102,9 @@ with sync_playwright() as p:
     check("Code build" in pg.inner_text(".scroll") and "Pushed build #1" in pg.inner_text(".scroll"), "records log the build and the push")
     # reload: build persists
     pg.reload(); pg.click(".hero-cta"); pg.click("nav >> text=Ledger")
-    check("Code · 6 files" in pg.inner_text(".led-card"), "build survives a reload")
+    check("Code · 7 files" in pg.inner_text(".led-card"), "build survives a reload")
     # mobile layout
-    pg.set_viewport_size({"width":390,"height":844}); pg.click("text=Code · 6 files"); pg.wait_for_selector(".code-modal")
+    pg.set_viewport_size({"width":390,"height":844}); pg.click("text=Code · 7 files"); pg.wait_for_selector(".code-modal")
     pg.wait_for_timeout(800); pg.screenshot(path=f"{SHOTS}/code-mobile.png")
     check(not errs, f"no page errors {errs}")
     print("AI calls:", len(ai_calls), "· GitHub calls:", len(gh_calls))

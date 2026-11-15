@@ -1,5 +1,79 @@
 # Changelog
 
+## v2.1 — 15 Nov 2026
+
+**Push to GitHub grows up: one repo per project, the whole project in one zip, and attached data and images.** These are the gaps the Cali Valley Studios full build exposed (five builds became five partial repos, and the questionnaire file and the icons couldn't travel). The data key and shape, merge rules, no-delete rules, the damaged-record guard, the inside-Claude keyless call and the GitHub token path are unchanged. `src/App.jsx` still imports only `react`. No new dependencies.
+
+### Later builds are new commits on the project's own repo
+- The first push of a project makes a new repo, exactly as before, and now also records GitHub's repo id with the link.
+- Every later push of the same project adds **one new commit** to that repo. The commit holds the repo's current tree with this build's files laid on top (`base_tree`), so nothing already there is dropped. The button reads **Push to *repo* (new commit)**, and the code view shows **Project repo**.
+- Cali Valley writes only to a repo it made itself. Before every later push it checks GitHub's repo id against the one it recorded.
+  - If the repo is gone, it refuses with a plain reason and writes nothing.
+  - If a different repo now has that name, it does the same.
+  - Either way it offers **New repo instead**.
+- No force-push, ever. If the branch moved while pushing, it stops ("press Push again"); the other person's commit is kept.
+- **New repo instead** makes a fresh repo for this build; that repo becomes the project's repo from then on.
+- Repo links from v1.3–v2.0 have no recorded id, so they are never written to again; the next push makes a fresh repo.
+- The rule that an existing repo is never written to stays: a new repo still skips every name that is taken.
+- Commit links are kept per build (`…/commit/<sha>`), so merging records keeps every push.
+
+### Whole-project zip
+- **Whole project zip**, in the code view and the Ledger: every build of the project combined, oldest first, so the latest copy of each file wins. Attached files are included, plus `CALI-VALLEY-MANIFEST.md` (each file, the build it came from, and any attached file not on this device).
+- Same pattern as every export: **Download started**, never "downloaded", with **Copy instead** (every text file as one document).
+
+### Attached files
+- **Attach files** in the code view adds data and images to a build, into a folder you type (or the top).
+- Names are kept **exactly**. They never go through the path cleaner used for generated files; an unsafe name (`..`, absolute or drive path, backslash, control characters, `.git`) is refused, never rewritten. Up to 20 MB each.
+- Attached files go into Push to GitHub (as base64 blobs, byte for byte), Download zip and the whole-project zip.
+- The bytes stay on this device under `cali_valley_bots_files_v1:<build>:<path>`, outside the saved record. The record, backups, exports and Sync carry only the name, size and type.
+  - If storage is full, the file is held for this session only and the code view says so.
+  - A push with a missing attached file stops before sending anything.
+- A file can be removed until it is pushed, then it stays. Attaching and removing are logged in Records.
+
+### File-name fix: approved and locked
+- Travis approved the v2.0 rule (15 Nov 2026), and it is now **required**: Build it keeps `( )` route groups and `[ ]` dynamic routes in file names (`app/(portal)/tickets/[id].tsx`). Without it, Expo Router and Next.js routes break. The rule is covered by `tests/v151-unit.mjs` and by new checks in `tests/v21-unit.mjs`, including a full file plan with route groups and dynamic routes.
+
+### Tests
+- New `tests/v21-unit.mjs` (48 checks), against a stateful mocked GitHub with repo ids, blobs, trees, commits and branch heads:
+  - the second and third builds land as new commits on the first repo;
+  - a repo with the same name but another id is refused with no writes, as is a deleted repo;
+  - a moved branch is never forced;
+  - the whole-project zip holds files from both builds and is valid under `unzip -t`;
+  - attached PNG and JSON files survive byte for byte into both the commit and the zip;
+  - the token is never in a URL, a body or a result.
+- New `tests/v21-e2e.py` (33 checks) does the same in the browser, plus:
+  - the record and backup hold no token and no attached bytes;
+  - **New repo instead** works;
+  - attached files survive a reload.
+- Existing tests brought up to date where they still expected v1.3 behaviour, with each change noted in the test:
+  - `tests/v13-e2e.py` builds without the design round, which v1.5 requires, and expects 7 files, since v1.5 adds `.gitignore`;
+  - `tests/v13-unit.mjs` "duplicates removed" also expects the `.gitignore` v1.5 adds;
+  - the version checks in `tests/v13-e2e.py` and `tests/v14-e2e.py` now read the version from `App.jsx`.
+
+All suites pass:
+
+| Suite | Result |
+|---|---|
+| `v13-unit` | 41/41 |
+| `v14-unit` | 56/56 |
+| `v15-unit` | 44/44 |
+| `v151-unit` | 12/12 |
+| `v21-unit` | 48/48 |
+| `v13-e2e` | pass |
+| `v14-e2e` | pass |
+| `v15-e2e` | pass |
+| `v15-records-e2e` | pass |
+| `v15-sync-e2e` (against a local Worker) | pass |
+| `v152-e2e` | pass |
+| `v21-e2e` | pass |
+
+## v2.0 — 15 Nov 2026
+
+Travis's OK: "rename file v2 and keep design and brand button fix".
+- **Build it keeps file names as written** (was v1.5.1): `( )` route groups and `[ ]` dynamic routes are no longer turned into underscores. Expo Router and Next.js apps (such as Cali Valley Studios) need this; it is approved and required (see v2.1).
+- **The War Room round buttons never reuse the question just sent** (was v1.5.2): switching to the Design & Brand round puts its own prompt in the box; anything newly typed is kept.
+- Data key and shape unchanged; v1.5 records and backups load as they are.
+
 ## v1.5 — 14 Nov 2026
 
 **Design & Brand round and a higher bar.** From Travis's v1.5 brief: Cali Valley should no longer ship "the first functional plan that works". Part 1 of that brief (any AI provider) was already delivered in v1.4. The data key and shape, merge rules, no-delete rules, the damaged-record guard, the inside-Claude keyless call and the GitHub token path are unchanged. `src/App.jsx` still imports only `react`. No new dependencies. The Expo app stays at 1.2.0.
