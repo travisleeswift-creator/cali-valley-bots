@@ -66,7 +66,7 @@ with sync_playwright() as p:
     prov = card.locator("select").first; base = card.locator("label:has-text('Base URL') input"); model = card.locator("label:has-text('Model') input")
     check(prov.input_value() == "anthropic" and base.input_value() == "" and model.input_value() == "claude-sonnet-4-6", "defaults: Anthropic, empty Base URL, Claude model (unchanged behaviour)")
     check("Calls go to https://api.anthropic.com/v1/messages" in card.inner_text(), "shows where calls go: …/v1/messages")
-    check("v1.5" in pg.inner_text("header"), "Settings header shows the current version (v1.5)")
+    check("v2.0" in pg.inner_text("header"), "Settings header shows the current version (v2.0; was v1.5 before Travis's v2, 15 Nov 2026)")
     prov.select_option("openai")
     check(base.input_value() == "https://api.openai.com/v1" and model.input_value() == "", "OpenAI: Base URL preset filled, Claude model cleared")
     check("https://api.openai.com/v1/chat/completions" in card.inner_text(), "OpenAI: calls go to …/chat/completions")

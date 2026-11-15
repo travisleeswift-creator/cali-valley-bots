@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 
 /* ────────────────────────────────────────────────────────────────
-   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v1.5, built on GT Team Console v3.2)
+   CALI VALLEY BOTS — LIVE TEAM CONSOLE  (v2.0, built on GT Team Console v3.2)
    11 workers · any project / any app · individual chat · auto-relay
    chaining · MULTI-SEND · INBOX · War Room · Sign-off Ledger ·
    RECORDS (every input from every worker, per project).
@@ -55,6 +55,12 @@ import { useState, useEffect, useRef } from "react";
    · callAI still returns { text, stop }; an OpenAI "length" stop is reported as
      "max_tokens" so Build it still spots a file that was cut short.
    · Settings stay on this device only — never in the record, backup, export or Sync.
+
+   v2.0 — TRAVIS'S OK, 15 NOV 2026 (data key and shape unchanged; v1.5 records load as they are):
+   · Build it keeps file names as written: ( ) route groups and [ ] dynamic routes are no longer
+     turned into underscores, so Expo Router / Next.js apps build with working routes (was v1.5.1).
+   · The War Room round buttons never reuse the question just sent: switching to the Design &
+     Brand round puts its own prompt in the box; anything newly typed is kept (was v1.5.2).
 
    v1.5 — DESIGN & BRAND ROUND, HIGHER BAR (data key and shape unchanged; the
    round is filed as ordinary records with two new sources):
@@ -444,6 +450,14 @@ function newProject(id, name, brief) {
   return { id, name, brief: brief || "", createdAt: Date.now(), threads: emptyThreads(), archive: {}, feed: [], relayLog: [], ledger: [], records: [], war: { prompt: "", chair: "marcus", takes: {}, synth: null } };
 }
 
+/* v1.5.2: text left in the War Room box that the operator didn't type for the next round —
+   the question just sent, or the untouched design prompt. Switching rounds replaces it;
+   anything newly typed is kept. */
+function warLeftover(w, name) {
+  const t = String((w && w.prompt) || "").trim();
+  if (!t) return false;
+  return t === String((w && w.asked) || "").trim() || t === designPromptFor(name).trim();
+}
 function normWar(w) {
   w = w || {};
   const takes = {};
@@ -454,7 +468,7 @@ function normWar(w) {
   let synth = null;
   if (typeof w.synth === "string" && w.synth) synth = { status: "done", text: w.synth, chair: w.chair || "marcus" };
   else if (w.synth && w.synth.status === "done") synth = { status: "done", text: w.synth.text, chair: w.synth.chair || w.chair || "marcus" };
-  return { prompt: w.prompt || "", chair: w.chair || "marcus", takes, synth, ...(w.mode === "design" ? { mode: "design" } : {}) };
+  return { prompt: w.prompt || "", chair: w.chair || "marcus", takes, synth, ...(w.mode === "design" ? { mode: "design" } : {}), ...(w.asked ? { asked: String(w.asked) } : {}) };
 }
 
 /* Records derived from an imported (pre-records) project — deterministic ids so
@@ -689,7 +703,7 @@ const kb = s => `${Math.max(1, Math.round((s || "").length / 1024)).toLocaleStri
    Everything is inline (no zip or GitHub library), so this file still
    imports nothing but react and still pastes straight into Claude.
 ────────────────────────────────────────────────────────────── */
-const APP_VERSION = "1.5";
+const APP_VERSION = "2.0";
 const GH_TOKEN_KEY = "cali_valley_bots_github_v1";   // this browser only — never in the record, a backup, an export or Sync
 const GH_API = "https://api.github.com";
 const MAX_CODE_FILES = 24;
@@ -707,11 +721,13 @@ const ghToken = {
 };
 const maskToken = t => (t ? `${t.startsWith("github_pat_") ? "github_pat_" : t.slice(0, 4)}…${t.slice(-4)}` : "");
 
-/* safe relative paths only: forward slashes, no "..", no absolute or drive paths, no .git */
+/* safe relative paths only: forward slashes, no "..", no absolute or drive paths, no .git.
+   v1.5.1: ( ) and [ ] are kept — Expo Router and Next.js use them in file names:
+   app/(onboarding)/index.tsx is a route group, app/tickets/[id].tsx a dynamic route. */
 function cleanPath(p) {
   const s = String(p || "").replace(/\\/g, "/").replace(/^[a-z]:/i, "")
     .split("/").filter(x => x && x !== "." && x !== "..")
-    .map(x => x.replace(/[^\w.\-@+ ]/g, "_").trim()).filter(Boolean).join("/");
+    .map(x => x.replace(/[^\w.\-@+ ()[\]]/g, "_").trim()).filter(Boolean).join("/");
   if (!s || s === ".git" || s.startsWith(".git/")) return ""; // .gitignore and .github stay allowed
   return s.slice(0, 180);
 }
@@ -1570,7 +1586,8 @@ export default function App() {
     const takeSrc = design ? "design" : "war", sumSrc = design ? "design-synthesis" : "synthesis";
     setWarRunning(true);
     const q = warPrompt.trim();
-    setWar(p, w => ({ ...w, synth: null, takes: Object.fromEntries(parts.map(x => [x.id, { status: "pending", text: "" }])) }));
+    /* v1.5.2: remember the question just sent, so switching rounds can tell it apart from new typing. */
+    setWar(p, w => ({ ...w, asked: q, synth: null, takes: Object.fromEntries(parts.map(x => [x.id, { status: "pending", text: "" }])) }));
     addRecord(p, { empId: "you", source: "operator", text: q, to: parts.map(x => x.id).join(","), via: design ? "design round" : "war" });
     const collected = {};
     const take = async (x, msg) => {
@@ -2328,8 +2345,8 @@ export default function App() {
             </header>
             <div className="scroll" ref={scrollRef}>
               <div className="war-modes" role="group" aria-label="War Room round">
-                <button className={"war-mode" + (warDesign ? "" : " on")} aria-pressed={!warDesign} disabled={warRunning} onClick={() => setWar(pid, w => ({ ...w, mode: "functional", prompt: w.prompt === designPromptFor(P.name) ? "" : w.prompt }))}>1 · Functional round</button>
-                <button className={"war-mode" + (warDesign ? " on" : "")} aria-pressed={warDesign} disabled={warRunning} onClick={() => setWar(pid, w => ({ ...w, mode: "design", prompt: w.prompt || designPromptFor(P.name) }))}>2 · Design &amp; Brand round</button>
+                <button className={"war-mode" + (warDesign ? "" : " on")} aria-pressed={!warDesign} disabled={warRunning} onClick={() => setWar(pid, w => ({ ...w, mode: "functional", prompt: warLeftover(w, P.name) ? "" : w.prompt }))}>1 · Functional round</button>
+                <button className={"war-mode" + (warDesign ? " on" : "")} aria-pressed={warDesign} disabled={warRunning} onClick={() => setWar(pid, w => ({ ...w, mode: "design", prompt: !String(w.prompt || "").trim() || warLeftover(w, P.name) ? designPromptFor(P.name) : w.prompt }))}>2 · Design &amp; Brand round</button>
                 <span className="ic-src src-design-synthesis" style={{ alignSelf: "center" }}>{designSummaryOf(P) ? "Design summary on record" : "No design summary yet — Build it will ask for one"}</span>
               </div>
               {warDesign ? (
