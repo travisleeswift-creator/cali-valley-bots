@@ -716,7 +716,7 @@ const kb2 = n => `${Math.max(1, Math.round((n || 0) / 1024)).toLocaleString()} K
    Everything is inline (no zip or GitHub library), so this file still
    imports nothing but react and still pastes straight into Claude.
 ────────────────────────────────────────────────────────────── */
-const APP_VERSION = "2.1";
+const APP_VERSION = "2.2";
 const GH_TOKEN_KEY = "cali_valley_bots_github_v1";   // this browser only — never in the record, a backup, an export or Sync
 const GH_API = "https://api.github.com";
 const MAX_CODE_FILES = 24;
@@ -1177,6 +1177,107 @@ const VIEWS = [
 ];
 
 /* ── Hero: the landing screen shown before the console ── */
+/* ──────────────────────────────────────────────────────────────
+   v2.2 — INSTALL AS AN APP (PWA)
+   Chrome, Edge and Android: the Install App button opens the browser's own
+   install prompt (caught early in index.html as window.__cvbInstall).
+   iPhone and iPad: Safari has no prompt, so the button opens a short how-to
+   sheet (Share → Add to Home Screen). Hidden once the app is installed, and
+   inside Claude (an artifact can't be installed). Touches no app data.
+────────────────────────────────────────────────────────────── */
+const INSTALL_BANNER_KEY = "cali_valley_bots_install_banner_dismissed";
+function pwaStandalone() {
+  if (typeof window === "undefined") return false;
+  try { if (window.matchMedia && (window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: window-controls-overlay)").matches || window.matchMedia("(display-mode: fullscreen)").matches)) return true; } catch (_) {}
+  return window.navigator.standalone === true || !!window.__cvbInstalled;
+}
+function pwaPlatform() {
+  if (typeof navigator === "undefined") return "other";
+  const ua = navigator.userAgent || "";
+  const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (ios) return "ios";
+  if (/Android/i.test(ua)) return "android";
+  if (/Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(ua)) return "safari-mac";
+  if (/Firefox\//.test(ua)) return "firefox";
+  return "desktop";
+}
+function useInstall(inClaude) {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const f = () => bump(n => n + 1);
+    window.addEventListener("cvb-install-ready", f);
+    let mq = null;
+    try { mq = window.matchMedia("(display-mode: standalone)"); mq.addEventListener && mq.addEventListener("change", f); } catch (_) {}
+    return () => { window.removeEventListener("cvb-install-ready", f); try { mq && mq.removeEventListener && mq.removeEventListener("change", f); } catch (_) {} };
+  }, []);
+  const installed = pwaStandalone();
+  const platform = pwaPlatform();
+  const canPrompt = typeof window !== "undefined" && !!window.__cvbInstall;
+  const available = !inClaude && !installed && typeof window !== "undefined";
+  async function install(openSheet) {
+    const e = window.__cvbInstall;
+    if (!e) { openSheet(); return; }
+    try { await e.prompt(); const r = await e.userChoice; if (r && r.outcome === "accepted") window.__cvbInstalled = true; } catch (_) { openSheet(); }
+    window.__cvbInstall = null; bump(n => n + 1);
+  }
+  return { installed, platform, canPrompt, available, install };
+}
+function DownloadIcon({ size = 18 }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5 12 15.5 17 10.5M5 19.5h14" /></svg>;
+}
+function ShareIcon() {
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-label="Share"><path d="M12 3.5v11M8 7.5l4-4 4 4M6 11H5v9.5h14V11h-1" /></svg>;
+}
+function InstallSheet({ platform, onClose }) {
+  const [copied, setCopied] = useState(false);
+  const link = typeof location !== "undefined" ? location.origin : "";
+  const copy = () => { try { navigator.clipboard.writeText(link).then(() => setCopied(true), () => {}); } catch (_) {} };
+  const steps = platform === "ios" ? [
+    <>Open this page in <b>Safari</b> (on iOS 16.4 or later, Chrome and Edge work too).</>,
+    <>Tap the <b>Share</b> button <span className="ins-ico"><ShareIcon /></span> in the toolbar (bottom on iPhone, top on iPad).</>,
+    <>Scroll down and tap <b>Add to Home Screen</b>.</>,
+    <>Tap <b>Add</b>. Cali Valley Bots now opens from your Home Screen like any other app.</>,
+  ] : platform === "safari-mac" ? [
+    <>In Safari's menu bar choose <b>File → Add to Dock…</b> (macOS Sonoma or later).</>,
+    <>Click <b>Add</b>. Cali Valley Bots opens from the Dock in its own window.</>,
+  ] : platform === "android" ? [
+    <>Tap the browser menu <b>⋮</b> (top right in Chrome).</>,
+    <>Tap <b>Install app</b> or <b>Add to Home screen</b>, then <b>Install</b>.</>,
+    <>Open Cali Valley Bots from your home screen or app drawer.</>,
+  ] : platform === "firefox" ? [
+    <>Firefox on a computer can't install web apps. Copy the link below and open it in <b>Chrome</b> or <b>Edge</b>.</>,
+    <>Click <b>Install App</b> there (or the install icon at the right end of the address bar).</>,
+  ] : [
+    <>Click the <b>install icon</b> at the right end of the address bar (a screen with a down arrow).</>,
+    <>Or open the browser menu <b>⋮</b> / <b>…</b> → <b>Cast, save and share → Install page as app</b> (Chrome) or <b>Apps → Install this site as an app</b> (Edge).</>,
+    <>Click <b>Install</b>. Cali Valley Bots opens in its own window and gets a desktop / Start menu / Dock icon.</>,
+  ];
+  const title = platform === "ios" ? "Install on iPhone or iPad" : platform === "safari-mac" ? "Install on your Mac" : platform === "android" ? "Install on Android" : "Install on this computer";
+  return (
+    <div className="ins-scrim" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
+      <div className="ins-sheet" onClick={e => e.stopPropagation()}>
+        <div className="ins-top"><Mark size={44} id="ins" /><div><div className="ins-h">{title}</div><div className="ins-sub">Cali Valley Bots · full app, same records, same Sync</div></div></div>
+        <ol className="ins-steps">{steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+        <p className="ins-note">Your records, settings and Sync stay exactly as they are. The installed app uses this same site, so updates arrive on their own.</p>
+        <div className="ins-foot">
+          <button className="mf ghost" onClick={copy}>{copied ? "Link copied" : "Copy app link"}</button>
+          <button className="mf go" onClick={onClose}>Got it</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+function InstallBanner({ onInstall, onDismiss, platform }) {
+  return (
+    <div className="ins-banner" role="region" aria-label="Install Cali Valley Bots">
+      <Mark size={38} id="insb" />
+      <div className="ins-b-text"><b>Get the Cali Valley Bots app</b><span>{platform === "ios" ? "Add it to your Home Screen: full screen, one tap to open." : "Install it on this device: its own window and icon, one click to open."}</span></div>
+      <button className="ins-btn" onClick={onInstall}><DownloadIcon size={16} />Install App</button>
+      <button className="ins-x" onClick={onDismiss} aria-label="Dismiss" title="Dismiss">×</button>
+    </div>
+  );
+}
+
 function Hero({ onEnter, projectName, recordCount }) {
   return (
     <div className="hero">
@@ -1442,6 +1543,10 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  /* v2.2: install as an app (hooks sit above the loading return so their order never changes) */
+  const inst = useInstall(hasClaudeStorage());
+  const [installSheet, setInstallSheet] = useState(false);
+  const [bannerGone, setBannerGone] = useState(() => { try { return window.localStorage.getItem(INSTALL_BANNER_KEY) === "1"; } catch (_) { return false; } });
   if (!data) return <div className="gt-root"><style>{CSS}</style><div className="loading"><Mark size={44} id="load" /><span>Loading {APP_NAME}…</span></div></div>;
 
   const pid = data.activeProjectId;
@@ -1456,6 +1561,12 @@ export default function App() {
   const locked = anyBusy || warRunning || !!codeRunning;
   const setBusyOn = (id, on) => setBusy(prev => { const n = new Set(prev); on ? n.add(id) : n.delete(id); return n; });
   const inClaude = hasClaudeStorage();
+  const openInstall = () => inst.install(() => setInstallSheet(true));
+  const dismissBanner = () => { setBannerGone(true); try { window.localStorage.setItem(INSTALL_BANNER_KEY, "1"); } catch (_) {} };
+  const installUi = inst.available && (<>
+    {!bannerGone && <InstallBanner platform={inst.platform} onInstall={() => { openInstall(); }} onDismiss={dismissBanner} />}
+    {installSheet && <InstallSheet platform={inst.platform} onClose={() => setInstallSheet(false)} />}
+  </>);
   const hasData = Object.values(data.projects).some(p => p.records.length > 0);
   const exportDue = hasData && (!data.lastExportAt || Date.now() - data.lastExportAt > EXPORT_NUDGE_DAYS * 864e5);
 
@@ -2312,6 +2423,8 @@ export default function App() {
     <div className="gt-root">
       <style>{CSS}</style>
       <Hero onEnter={() => setEntered(true)} projectName={P.name} recordCount={Object.values(data.projects).reduce((n, p) => n + p.records.length, 0)} />
+      {inst.available && <button className="ins-btn ins-hero" onClick={openInstall} title="Install Cali Valley Bots as an app on this device"><DownloadIcon />Install App</button>}
+      {installUi}
     </div>
   );
 
@@ -2330,6 +2443,7 @@ export default function App() {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={navCollapsed ? "M9 5l7 7-7 7" : "M15 5l-7 7 7 7"} /></svg>
           </button>
         </div>
+        {inst.available && <button className="ins-btn ins-side" onClick={openInstall} title="Install Cali Valley Bots as an app on this device"><DownloadIcon />{navCollapsed ? null : <span>Install App</span>}</button>}
 
         <div className="proj">
           <div className="proj-h">Project</div>
@@ -2420,6 +2534,7 @@ export default function App() {
           <select value={pid} onChange={e => switchProject(e.target.value)} disabled={locked} aria-label="Switch project">
             {data.projectOrder.map(id => <option key={id} value={id}>{data.projects[id].name}</option>)}
           </select>
+          {inst.available && <button className="ins-btn ins-mtop" onClick={openInstall} aria-label="Install Cali Valley Bots as an app"><DownloadIcon size={16} />Install</button>}
           <button className="m-act" onClick={() => setPalette({ q: "", i: 0 })} aria-label="Search, projects and actions"><Icon name="search" size={18} /></button>
         </div>
 
@@ -2835,6 +2950,21 @@ export default function App() {
               <div className="head-owns"><span>Storage</span>{inClaude ? "Claude storage (window.storage)" : "This browser (localStorage)"} · key {STORE_KEY} · {APP_NAME} v{APP_VERSION}</div>
             </header>
             <div className="scroll" ref={scrollRef}>
+              {!inClaude && (
+              <div className="set-card ins-card">
+                <div className="set-h">Download the app</div>
+                {inst.installed ? (
+                  <p className="set-p">You're using the installed Cali Valley Bots app. Updates arrive on their own each time you open it. Your records, settings and Sync are the same as on the website.</p>
+                ) : (<>
+                  <p className="set-p">Install Cali Valley Bots on this device so it opens in its own window with its own icon, like any other app. It's the same app with the same full-CV team, records and Sync; nothing is moved or reset. {inst.platform === "ios" ? "On iPhone and iPad, Safari has no install pop-up, so the button shows the two taps it takes (Share → Add to Home Screen)." : inst.canPrompt ? "Your browser is ready: press the button and confirm." : "If your browser doesn't show a pop-up, the button shows where its install option is."}</p>
+                  <div className="set-row">
+                    <button className="ins-btn" onClick={openInstall}><DownloadIcon size={16} />Install App</button>
+                    <button className="mf ghost" onClick={() => setInstallSheet(true)}>How to install on other devices</button>
+                    <span className="set-meta">Works on Windows, Mac, Chromebook, Android, iPhone and iPad</span>
+                  </div>
+                </>)}
+              </div>
+              )}
               <div className="set-card">
                 <div className="set-h">AI link</div>
                 <p className="set-p">{inClaude ? "Inside Claude the team calls Claude directly with no key — these fields are ignored here." : "Outside Claude the team needs an AI link: Anthropic, OpenAI, OpenRouter, Groq, or your own OpenAI- or Anthropic-compatible server (Ollama, LM Studio, vLLM and similar). Pick a provider, check the Base URL, then paste its API key and the model name. A Proxy URL, if set, overrides all of this (recommended — your key stays on your server). Everything here stays on this device only and is never exported or synced."}</p>
@@ -3176,6 +3306,7 @@ export default function App() {
           );
         })}
       </nav>
+      {installUi}
 
       {/* ── COMMAND PALETTE (Ctrl/⌘ + K) ── */}
       {palette && (
@@ -3797,6 +3928,40 @@ const CSS = `
   .hero-h1{max-width:13ch;}
 }
 
+/* ── v2.2: install as an app ── */
+.ins-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-family:var(--display);font-weight:700;font-size:14px;letter-spacing:-.005em;color:#1D1206;background:linear-gradient(135deg,var(--gold2),var(--gold) 55%,var(--coral));border:none;border-radius:999px;padding:10px 18px;cursor:pointer;box-shadow:0 10px 26px -12px rgba(244,184,96,.85),inset 0 1px 0 rgba(255,255,255,.45);transition:transform .15s var(--ease),box-shadow .2s;white-space:nowrap;}
+.ins-btn:hover{transform:translateY(-1px);box-shadow:0 14px 30px -12px rgba(244,184,96,1),inset 0 1px 0 rgba(255,255,255,.45);}
+.ins-btn:focus-visible{outline:2px solid var(--gold2);outline-offset:3px;}
+.ins-hero{position:fixed;top:max(18px,env(safe-area-inset-top,0px));right:20px;z-index:60;font-size:15px;padding:12px 20px;}
+.ins-side{margin:2px 16px 12px;width:calc(100% - 32px);padding:11px 16px;font-size:15px;}
+.nav-min .ins-side{margin:2px auto 12px;width:44px;height:44px;padding:0;}
+.ins-mtop{display:none;}
+.ins-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:70;width:min(620px,calc(100% - 24px));display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;border-radius:18px;background:linear-gradient(180deg,rgba(30,40,88,.96),rgba(16,22,52,.97));border:1px solid var(--hair2);box-shadow:0 24px 50px -20px rgba(0,0,0,.85);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:var(--text);font-family:var(--body);animation:insUp .45s var(--ease) both;}
+.ins-b-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--muted);line-height:1.35;}
+.ins-b-text b{font-family:var(--display);font-size:15px;color:var(--text);}
+.ins-x{flex:none;width:32px;height:32px;border-radius:10px;border:1px solid var(--hair);background:var(--panel);color:var(--muted);font-size:20px;line-height:1;cursor:pointer;}
+.ins-scrim{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(4,6,16,.66);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);font-family:var(--body);}
+.ins-sheet{width:min(480px,100%);max-height:calc(100vh - 32px);overflow:auto;border-radius:22px;padding:22px;background:linear-gradient(180deg,#1A2350,#0F1533);border:1px solid var(--hair2);box-shadow:0 30px 70px -20px rgba(0,0,0,.9);color:var(--text);animation:insUp .3s var(--ease) both;}
+.ins-top{display:flex;align-items:center;gap:14px;margin-bottom:14px;}
+.ins-h{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:-.01em;}
+.ins-sub{font-size:12.5px;color:var(--muted);margin-top:2px;}
+.ins-steps{margin:0;padding:0 0 0 22px;display:flex;flex-direction:column;gap:10px;font-size:14.5px;line-height:1.5;}
+.ins-steps li::marker{color:var(--gold);font-family:var(--display);font-weight:700;}
+.ins-steps b{color:var(--gold2);font-weight:600;}
+.ins-ico{display:inline-flex;vertical-align:-4px;color:#6FB1FF;}
+.ins-note{margin:16px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5;}
+.ins-foot{display:flex;justify-content:flex-end;gap:10px;margin-top:18px;flex-wrap:wrap;}
+.ins-card{border-color:rgba(244,184,96,.45);background:linear-gradient(180deg,rgba(244,184,96,.10),rgba(244,184,96,.03));}
+@keyframes insUp{from{opacity:0;transform:translate(-50%,14px);}to{opacity:1;transform:translate(-50%,0);}}
+.ins-sheet{animation-name:insFade;}
+@keyframes insFade{from{opacity:0;transform:translateY(14px);}to{opacity:1;transform:none;}}
+@media (max-width:860px){
+  .ins-mtop{display:inline-flex;flex:none;padding:9px 13px;font-size:13px;}
+  .ins-banner{bottom:calc(86px + env(safe-area-inset-bottom,0px));}
+  .ins-hero{top:max(12px,env(safe-area-inset-top,0px));right:12px;font-size:14px;padding:10px 16px;}
+  .ins-sheet{align-self:flex-end;border-radius:22px 22px 16px 16px;}
+}
+@media (max-width:420px){.ins-b-text span{display:none;}}
 @media (prefers-reduced-motion:reduce){
   .gt-root *,.gt-root *::before,.gt-root *::after{animation:none!important;transition:none!important;}
   .ridge-signal{display:none;}

@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.2 — 27 Nov 2026
+
+**Install it as an app.** v2.1 unchanged underneath: the same 11 full CVs sent first on every call ("YOUR FULL CV"), the same features, the same storage key (`cali_valley_bots_v1`), the same SYNC KV binding and `/api/sync/` behaviour, the same Worker code. `src/App.jsx` still imports only `react`.
+
+- **Install App button you can't miss**: gold button at the top right of the landing screen, at the top of the sidebar on computers, and in the top bar on phones. A dismissible "Get the Cali Valley Bots app" banner shows on first visit. A **Download the app** card sits at the top of Settings.
+- **Chrome, Edge, Android**: the button opens the browser's own install prompt (caught early in `index.html`). If the browser hasn't offered one yet, the button shows where its install option is.
+- **iPhone and iPad**: Safari has no install prompt, so the button opens a short sheet: Share → Add to Home Screen → Add. Mac Safari gets File → Add to Dock.
+- Button, banner and card hide once the app is installed (standalone display mode), and inside Claude.
+- `public/manifest.webmanifest` (name Cali Valley Bots, short name Cali Valley, standalone, theme/background #0B1026), icons 192/512 plus maskable and apple-touch-icon, made from the app's own valley mark; iOS meta tags.
+- `sw.js` (generated at build with this release's files): caches the app shell; the page is network-first so updates show on next open; `/api/` (Sync) is never cached; calls to other sites (AI providers, GitHub, fonts) are never intercepted or stored.
+- Banner dismissal is kept under its own localStorage key, `cali_valley_bots_install_banner_dismissed`, outside the record, backup, export and Sync.
+
 ## v2.1 — 15 Nov 2026
 
 **Push to GitHub grows up: one repo per project, the whole project in one zip, and attached data and images.** These are the gaps the Cali Valley Studios full build exposed (five builds became five partial repos, and the questionnaire file and the icons couldn't travel). The data key and shape, merge rules, no-delete rules, the damaged-record guard, the inside-Claude keyless call and the GitHub token path are unchanged. `src/App.jsx` still imports only `react`. No new dependencies.
