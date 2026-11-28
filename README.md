@@ -26,6 +26,8 @@ Live: https://cali-valley-art.travisleeswift.workers.dev
 | 13 | Performance gate | Ngozi C. Eze — Performance | Lock & ship · G4 (veto) |
 | 14 | QA & release gate | Mateo R. Salgado — QA & Playtest | Lock & ship · G5 Release |
 
+**Standalone:** the studio has no standing hand-offs to Cali Valley Bots or any other team. Anything outside the 14 stations (app shell, backend, security review, hosting) is flagged to Travis, who decides whether to add someone.
+
 The **Line** tab shows every station (what it takes in, what it hands on, the gate it signs). **Start the line** sends a brief to station 1; auto-relay hands it down the line.
 
 ## Full CVs, not a paragraph

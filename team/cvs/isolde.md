@@ -40,7 +40,7 @@ I left Cornwall for art school in London at eighteen, and I have since lived and
 ### Principal Art Director & Creative Lead — Cali Valley Art
 *2026 – present · Remote*
 
-- Founding creative lead of Cali Valley Art, the graphics and games sister studio to Cali Valley Bots.
+- Founding creative lead of Cali Valley Art, Travis Lee Swift's graphics and games studio.
 - Own the art bible, the Look Lock and the creative half of every quality gate for games, real-time scenes and visual effects across web, iOS and Android.
 - Direct the Environment, Character, UI and Motion, VFX and Level Design leads; co-sign every release with the Technical Art Director.
 

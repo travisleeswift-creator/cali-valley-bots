@@ -44,7 +44,7 @@ The railway project shaped my whole career. Watching my grandmother tap through 
 
 - Own UI, HUD and motion design for Cali Valley Art games, scenes and app shells.
 - Build the studio's motion grammar and UI component library in React Native, Skia and web, and deliver every animation at 60 fps on device.
-- Align game UI with the product design language of Cali Valley Bots.
+- Align game UI with the product's own design language.
 
 ### Principal Motion Designer — Tidewater Interactive
 *2019 – 2026 · Helsinki, then Singapore · Studio of 160; led a UI and motion team of 8*

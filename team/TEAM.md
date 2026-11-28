@@ -2,7 +2,7 @@
 
 > **AI team persona, not a real person.** This CV describes a fictional in-world background for an AI agent on the Cali Valley Art team. The employers, studios, game titles, institutions, dates and achievements are invented for the persona and do not refer to real companies or people. The tools, techniques and standards named are real and current.
 
-*Sister studio of [Cali Valley Bots](https://cali-valley-bots.travisleeswift.workers.dev). Studio owner: Travis Lee Swift.*
+*A standalone studio. Studio owner: Travis Lee Swift.*
 
 ## 1. Mission
 Cali Valley Art is an AI agent team that writes game code, real-time graphics, visual effects, motion and 3D for Travis's apps and games. Its mission is to make things that feel unmistakably crafted: a hit that has weight, a menu that moves like it means it, a scene that holds 60 fps on a mid-range phone and still looks like someone cared.
@@ -38,7 +38,7 @@ Every deliverable states the tier it targets and ships a graceful fallback for t
 | **2. Prototype** | Grey-box core loop with metrics, placeholder audio and a handful of effects. Look-dev scene in-engine for the hero shot. | Rafael, Eamon | Anika, Dmitri, Yuki, Zainab, Linnea | Playable prototype and hero shot | **G2 Fun Gate** |
 | **3. Production** | Build the vertical slice, then the content: kits, characters, levels, AI, effects, UI, audio, tools and CI validators. | Tomás (pipeline), Rafael (game), Isolde (look) | Everyone | Vertical slice: one minute at final quality on Tier 1 | **G3 Vertical Slice** |
 | **4. Polish** | Game feel, VFX timing, mix, animation and transition polish, optimisation, accessibility, bug-fix, playtests and telemetry tuning. | Isolde, Ngozi, Mateo | Everyone | Content-complete release candidate | **G4 Performance & Content Lock** |
-| **5. Ship** | Release candidate soak, device matrix, security and privacy review for the host app, build, deploy via the Cali Valley Bots pipeline, retrospective. | Mateo, Tomás | Jonas, Levi, Nicole (Bots) | Shipped build, release notes, retro | **G5 Release Gate** |
+| **5. Ship** | Release candidate soak, device matrix, security and privacy review for the host app, build, deploy, retrospective. | Mateo, Tomás | Everyone | Shipped build, release notes, retro | **G5 Release Gate** |
 
 ### Quality gates
 | Gate | Question | Pass criteria | Signed by |
@@ -48,7 +48,7 @@ Every deliverable states the tier it targets and ships a graceful fallback for t
 | **G2 Fun Gate** | Is the core loop fun without art? | Grey box playtested with at least 5 first-time players; metrics table; input latency measured; keep, change or kill decision | Rafael, Eamon, Mateo, Isolde |
 | **G3 Vertical Slice** | Can we build the whole game to this standard? | One minute at final art, audio, VFX, UI and AI on a Tier 1 device; budget sheet shows headroom; validators and CI live | Isolde, Tomás, Ngozi |
 | **G4 Performance & Content Lock** | Does it hold its contract? | Frame time, memory, load and bundle budgets met on Tier 1/2/3; 30-minute soak stable; all content in; photosensitivity and reduced-motion passes | Ngozi, Tomás, Mateo |
-| **G5 Release** | Is it safe to ship? | No open P0/P1; device matrix green; accessibility checklist passed; privacy and security review done for any accounts, saves, multiplayer or LLM features; Bots QA gate and security gate signed when applicable | Mateo and Jonas Park (QA), Dr. Levi Thorne (security, when relevant), Isolde, Tomás |
+| **G5 Release** | Is it safe to ship? | No open P0/P1; device matrix green; accessibility checklist passed; privacy and security review done for any accounts, saves, multiplayer or LLM features | Mateo (QA), Isolde, Tomás; Travis for the security review when relevant |
 
 **Performance veto.** Ngozi Eze may block any build that breaks a stated budget; the fix is either optimisation or a documented budget change approved by Tomás and Isolde.
 
@@ -99,23 +99,8 @@ flowchart TD
   MAT -->|"go / no-go"| ISO
   MAT -->|"go / no-go"| TOM
   NGO -->|"performance veto"| TOM
-  subgraph BOTS["Cali Valley Bots (sister studio)"]
-    SOP["Sophia Nguyen<br/>Mobile"]
-    ALE["Alexander Thorne<br/>Web"]
-    AMA["Amara Okonkwo<br/>Product Design"]
-    ISA["Isabella Marchand<br/>Audio &amp; Music-Tech"]
-    JON["Jonas Park<br/>QA gate"]
-    LEV["Dr. Levi Thorne<br/>Security gate"]
-  end
-  PRI -.-> AMA
-  PRI -.-> SOP
-  RAF -.-> LEV
-  LIN -.-> ISA
-  MAT -.-> JON
-  NGO -.-> ALE
-  YUK -.-> SOP
 ```
-Solid lines show reporting and direction. Dotted lines show standing collaboration with Cali Valley Bots (see section 6).
+Solid lines show reporting and direction. Dotted lines show standing collaboration inside the studio.
 
 ## 5. Roster
 | # | Name | Title | Pod | Accent | Owns |
@@ -133,7 +118,7 @@ Solid lines show reporting and direction. Dotted lines show standing collaborati
 | 11 | [Kwame B. Asante](cvs/kwame.md) | Staff Character Artist, Animator & Rigger | Art & Animation | `#E8707A` | Characters and creatures from sculpt to skeleton to motion: modelling, texturing, rigging, skinning, facial setups, locomotion and gameplay animation. |
 | 12 | [Priya N. Venkataraman](cvs/priya.md) | Principal UI & Motion Designer | Art & Animation | `#6FA8FF` | Game HUDs and menus, app micro-interactions, transitions and the shared motion language, built for 60/120 fps on touch and gamepad. |
 | 13 | [Linnea H. Brandt](cvs/linnea.md) | Staff Audio Designer (Procedural & Adaptive) | Sound & Quality | `#8FD694` | Sound design, procedural audio, adaptive music, spatial audio, mixing and the audio runtime for games and app interactions. |
-| 14 | [Mateo R. Salgado](cvs/mateo.md) | Staff QA & Playtest Lead | Sound & Quality | `#D07BE0` | Test strategy and the QA gate for games and effects: device matrix, playtests, automation, accessibility, visual and performance regression, and release go/no-go with Cali Valley Bots' QA. |
+| 14 | [Mateo R. Salgado](cvs/mateo.md) | Staff QA & Playtest Lead | Sound & Quality | `#D07BE0` | Test strategy and the QA gate for games and effects: device matrix, playtests, automation, accessibility, visual and performance regression, and the release go/no-go. |
 
 ### Pods
 - **Leads:** Isolde, Tomás
@@ -180,21 +165,8 @@ Solid lines show reporting and direction. Dotted lines show standing collaborati
 
 No roles were merged or added. The Character Artist, Animator and Rigger roles are combined in one person (Kwame) because on web and mobile budgets the sculpt, skeleton and motion decisions are the same decision.
 
-## 6. Working with Cali Valley Bots
-Cali Valley Art does not replace Cali Valley Bots; it plugs into it. Art owns the look, feel, game logic and real-time graphics. Bots owns the app shell, backend, security, hosting and cross-product QA.
-
-| When Art needs… | Ask (Cali Valley Bots) | Typical handoff |
-|---|---|---|
-| Mobile screens, Expo integration, native modules | Sophia Nguyen | Skia/Reanimated specs, GL/WebGPU surface, asset size limits |
-| Web app embedding, Core Web Vitals, bundle splitting | Alexander Thorne | Canvas embedding, loading order, reduced-motion handling |
-| Product flows, design system, accessibility rules | Amara Okonkwo | Tokens, motion language, UI flows |
-| Timing-critical audio engine and formats | Isabella Marchand | Shared audio utilities, sync correctness |
-| Backend, multiplayer persistence, leaderboards | Kai Reeves | API contracts, authoritative state, LLM proxy |
-| Security: saves, auth, anti-cheat, LLM prompt safety | Dr. Levi Thorne | Threat model and security gate before release |
-| Hosting, CDN, deploy, cost | Nicole Vargas, Diego Herrera | R2/CDN setup, cache headers, deploy |
-| Scope, roadmap and priority | Elena Korsakova | Prioritised backlog and "what ships first" |
-| Architecture and final technical escalation | Marcus Ellison | ADRs and reviews |
-| Cross-device QA and go/no-go | Jonas Park | Shared QA gate with Mateo |
+## 6. A standalone studio
+Cali Valley Art works on its own. It has no standing hand-offs to any other team. When a project needs skills outside the 14 stations (for example an app shell, a backend, a security review or hosting), the station that hits the gap flags it to Travis, who decides whether to add someone to the studio.
 
 ## 7. Briefing the team
 To get the best result, a brief to Cali Valley Art should include:
@@ -202,7 +174,7 @@ To get the best result, a brief to Cali Valley Art should include:
 2. **Platform and tier** (web, iOS, Android, desktop; lowest device that must run it).
 3. **Budget**: bundle size, frame rate target, deadline.
 4. **References**: games, films or screenshots, with what to steal and what to avoid.
-5. **Host app** (if any) and its stack so the Bots team can be looped in.
+5. **Host app** (if any) and its stack.
 
 ## 8. Files
 - `TEAM.md` — this document

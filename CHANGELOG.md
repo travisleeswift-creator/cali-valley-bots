@@ -1,5 +1,12 @@
 # Cali Valley Art
 
+## 1.2 — 28 Nov 2026 · Standalone studio
+- Travis's decision: Cali Valley Art is separate from Cali Valley Bots. If more staff are needed, they are added to this studio.
+- Removed all 24 standing hand-offs to Cali Valley Bots members from `team/team.json`; escalations that went to Bots members now go to Travis.
+- `team/TEAM.md`: section 6 is now "A standalone studio"; the Bots group and its dotted lines are gone from the org chart; the Ship stage and G5 gate no longer name Bots members.
+- CVs: Isolde's and Priya's lines that named Cali Valley Bots were reworded.
+- `npm run team` regenerated the web and phone copies. Nothing else changed.
+
 ## 1.1 — 27 Nov 2026 · Neon studio identity
 - Its own development company, not a Bots reskin: new neon logo (a valley "V" drawn as the development line), new favicon, web app icons + manifest (Add to Home Screen), new Expo icon, adaptive icon and splash.
 - Neon look: near-black navy base, cyan / magenta / electric-violet neon with Cali gold, glowing borders and text, glass panels, drifting aurora background with a faint grid (transform-only; off under reduced motion; lighter on phones).
