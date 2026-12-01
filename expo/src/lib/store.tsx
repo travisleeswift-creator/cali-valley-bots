@@ -166,10 +166,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   /* ── core turn (same flow as the web console) ── */
-  async function runTurn(p: string, toId: string, text: string, fromId: string | null, depth: number, mode: Mode = "chat", allowAuto = true, isRetry = false): Promise<void> {
+  async function runTurn(p: string, toId: string, text: string, fromId: string | null, depth: number, mode: Mode = "chat", allowAuto = true, isRetry = false, brief?: string): Promise<void> {
     const fromName = fromId ? byId[fromId].name : null;
     const label = fromName ? `[Relay from ${fromName}] ${text}` : (mode === "multi" ? `[Broadcast to the team] ${text}` : text);
     const userMsg: Msg = { mid: uid("m"), role: "user", text: label, kind: fromName ? "relay-in" : (mode === "multi" ? "broadcast-in" : "user"), ts: Date.now() };
+    if (fromName && brief) userMsg.displayText = `[Relay from ${fromName}] ${brief}`;
     const proj = dataRef.current.projects[p];
     const base = [...(proj.threads[toId] || []), userMsg];
     setThread(p, toId, t => [...t, userMsg]);
@@ -185,7 +186,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch (e: any) {
       const code = e && e.message ? String(e.message) : "unknown";
       setBusyOn(toId, false);
-      setThread(p, toId, t => [...t, { mid: uid("m"), role: "assistant", isError: true, errCode: code, ts: Date.now(), text: errorLine(code), retry: { text, fromId, depth, mode, allowAuto } }]);
+      setThread(p, toId, t => [...t, { mid: uid("m"), role: "assistant", isError: true, errCode: code, ts: Date.now(), text: errorLine(code), retry: { text, fromId, depth, mode, allowAuto, ...(brief ? { brief } : {}) } }]);
       setNote(`${first(byId[toId].name)} couldn't be reached (${code}) — nothing was lost, press Retry in their thread.`);
       return;
     }
@@ -205,7 +206,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (willAuto) {
         if (dataRef.current.activeProjectId === p) setActiveId(relay.to);
         await sleep(420);
-        await runTurn(p, relay.to, relayPacket(relay.brief, replyText, byId[toId].name), toId, depth + 1, "chat", true);
+        await runTurn(p, relay.to, relayPacket(relay.brief, replyText, byId[toId].name), toId, depth + 1, "chat", true, false, relay.brief);
       } else if (autoRelayRef.current && allowAuto && depth >= MAX_CHAIN) {
         setNote(`Relay chain paused after ${MAX_CHAIN} hand-offs so it can't run away. Nothing was lost — press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread to carry on.`);
       }
@@ -239,7 +240,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const dropPrev = !!prev && prev.role === "user";
     setThread(p, empId, t => t.filter(x => x.mid !== mid && !(dropPrev && x.mid === prev.mid)));
     await sleep(200);
-    await runTurn(p, empId, text, fromId, depth || 0, mode || "chat", allowAuto !== false, true);
+    await runTurn(p, empId, text, fromId, depth || 0, mode || "chat", allowAuto !== false, true, m.retry.brief);
   }
 
   /* One tiny call to prove an individual worker's link is up. */
@@ -264,7 +265,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     markRelayDone(p, fromId, mid);
     updProj(p, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: fromId, to: relay.to, auto: false, manual: true, t: Date.now() }] }));
     setMultiMode(false); setActiveId(relay.to);
-    await runTurn(p, relay.to, relayPacket(relay.brief, m.text, byId[fromId].name), fromId, 0, "chat", true);
+    await runTurn(p, relay.to, relayPacket(relay.brief, m.text, byId[fromId].name), fromId, 0, "chat", true, false, relay.brief);
   }
   async function continueRelayFromFeed(f: FeedItem) {
     if (!f.relay || f.relay.done || lockedRef.current) return;
@@ -274,7 +275,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     else updProj(p, pr => ({ ...pr, feed: pr.feed.map(x => x.id === f.id && x.relay ? { ...x, relay: { ...x.relay, done: true } } : x) }));
     updProj(p, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: f.empId, to: relay.to, auto: false, manual: true, t: Date.now() }] }));
     setMultiMode(false); setActiveId(relay.to);
-    await runTurn(p, relay.to, relayPacket(relay.brief, f.text, byId[f.empId].name), f.empId, 0, "chat", true);
+    await runTurn(p, relay.to, relayPacket(relay.brief, f.text, byId[f.empId].name), f.empId, 0, "chat", true, false, relay.brief);
   }
 
   /* ── archive (never delete) ── */

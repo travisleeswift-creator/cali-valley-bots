@@ -28,7 +28,7 @@ function Bubble({ m, emp, locked, onRetry, onContinue, onSignOff }: { m: Msg; em
     const bc = m.kind === "broadcast-in";
     return (
       <View style={[s.relayIn, bc && { borderColor: alpha(C.gold, 0.4), backgroundColor: alpha(C.gold, 0.07) }]}>
-        <Text style={{ fontFamily: F.mono, fontSize: 11, lineHeight: 16, color: bc ? C.gold : C.teal, textAlign: "center" }}>{m.text}</Text>
+        <Text style={{ fontFamily: F.mono, fontSize: 11, lineHeight: 16, color: bc ? C.gold : C.teal, textAlign: "center" }}>{m.displayText || m.text}</Text>
       </View>
     );
   }

@@ -1500,7 +1500,7 @@ export default function App() {
     const apiText = (opts && opts.apiText) || text;
     const label = fromName ? `[Relay from ${fromName}] ${apiText}` : (mode === "multi" ? `[Broadcast to the team] ${apiText}` : apiText);
     const userMsg = { mid: uid("m"), role: "user", text: label, kind: fromName ? "relay-in" : (mode === "multi" ? "broadcast-in" : "user"), ts: Date.now() };
-    if (opts && opts.apiText && text && opts.apiText !== text) userMsg.displayText = text;
+    if (opts && opts.apiText && text && opts.apiText !== text) userMsg.displayText = fromName ? `[Relay from ${fromName}] ${text}` : text;
     if (opts && opts.attachments && opts.attachments.length) userMsg.attachments = opts.attachments;
     const proj = dataRef.current.projects[p];
     const base = [...(proj.threads[toId] || []), userMsg];
@@ -2682,7 +2682,7 @@ export default function App() {
 
               {!multiMode && (threads[activeId] || []).map(m => {
                 if (m.kind === "relay-in" || m.kind === "broadcast-in")
-                  return <div key={m.mid} className={"relay-in" + (m.kind === "broadcast-in" ? " bc" : "")}><span className="ri-dot" />{m.text}</div>;
+                  return <div key={m.mid} className={"relay-in" + (m.kind === "broadcast-in" ? " bc" : "")}><span className="ri-dot" />{m.displayText || m.text}</div>;
                 if (m.role === "user") return <div key={m.mid} className="row right"><div className="bubble you">{m.displayText || m.text}{m.attachments && m.attachments.length ? <div className="bubble-atts">Attached: {m.attachments.join(", ")}</div> : null}</div></div>;
                 return (
                   <div key={m.mid} className="row left">

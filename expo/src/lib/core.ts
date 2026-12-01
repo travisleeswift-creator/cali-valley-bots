@@ -40,8 +40,8 @@ export type Emp = {
 };
 export type Phase = { id: string; name: string; gate: string; color: string };
 export type Relay = { to: string; brief: string; done?: boolean };
-export type Retry = { text: string; fromId?: string | null; fromName?: string | null; depth?: number; mode?: Mode; allowAuto?: boolean };
-export type Msg = { mid: string; role: "user" | "assistant"; text: string; ts: number; kind?: string; relay?: Relay | null; isError?: boolean; errCode?: string; retry?: Retry };
+export type Retry = { text: string; fromId?: string | null; fromName?: string | null; depth?: number; mode?: Mode; allowAuto?: boolean; brief?: string };
+export type Msg = { mid: string; role: "user" | "assistant"; text: string; displayText?: string; ts: number; kind?: string; relay?: Relay | null; isError?: boolean; errCode?: string; retry?: Retry };
 export type FeedItem = { id: string; empId: string; ts: number; text: string; source: string; read: boolean; mid: string | null; relay: Relay | null; idx?: number };
 export type Correction = { at: number; text?: string; decision?: string; notes?: string; note?: string };
 export type Gates = { look?: boolean; perf?: boolean; qa?: boolean };
