@@ -1,5 +1,13 @@
 # Cali Valley Art
 
+## 1.3 — 1 Dec 2026 · Full hand-offs and the text-and-code line rule
+Travis's request ("fix both") after the line stalled at station 7 (Odalys).
+- **Hand-offs carry the full reply.** A relay used to send the next station only the sender's one-line brief, so Odalys never saw Isolde's frame C camera and palette numbers. Now the next station receives the brief plus the sender's full reply (up to 12,000 characters; anything longer is noted as being in the sender's thread). The thread still shows only the brief. Applies to automatic relays and to the Continue buttons in a thread and in the feed. Web (`src/App.jsx`) and phone (`expo/src/lib/core.ts`, `store.tsx`).
+- **Line rule: text and code only.** Every prompt now tells each agent that nobody in the console can make, send or open 3D models, images, screenshots, captures, recordings or commits. They must put the whole deliverable in the reply as a spec with exact numbers or as code, mark missing inputs as ASSUMPTION and keep the line moving. Real files come from Build it.
+- Relay rules gain one line: use the details in the sender's full reply; never ask them to resend.
+- The version shown in the app is now 1.3 (it had stayed at 1.1 through 1.2). Phone app version 1.3.0.
+- Nothing else changed: data, storage keys, CVs, team, gates and the chain limit of 8 are the same.
+
 ## 1.2 — 28 Nov 2026 · Standalone studio
 - Travis's decision: Cali Valley Art is separate from Cali Valley Bots. If more staff are needed, they are added to this studio.
 - Removed all 24 standing hand-offs to Cali Valley Bots members from `team/team.json`; escalations that went to Bots members now go to Travis.

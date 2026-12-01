@@ -10,7 +10,7 @@ import {
   APP_NAME, DEFAULT_MAX_TOKENS, DEFAULT_SETTINGS, DEFAULT_SYNC_URL, EMPLOYEES, EXPORT_NUDGE_DAYS, MAX_CHAIN, POOL, SETTINGS_KEY, STORE_KEY,
   byId, feedId, first, freshRoot, mergeRoot, newProject, normalizeForAPI, normalizeRoot, parseRelay, rootFromAny, runPool, signoffRecord, sleep, slug,
   systemPromptFor, uid,
-  type FeedItem, type Gates, type LedgerEntry, type Mode, type Msg, type Project, type Rec, type Root, type Settings, type War,
+  type FeedItem, type Gates, type LedgerEntry, type Mode, type Msg, type Project, type Rec, type Root, type Settings, type War, relayPacket
 } from "./core";
 import { openJSON, sealJSON, syncKeys } from "./crypto";
 import { backupDoc, pickBackupText, shareDoc, type Doc } from "./exports";
@@ -205,7 +205,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (willAuto) {
         if (dataRef.current.activeProjectId === p) setActiveId(relay.to);
         await sleep(420);
-        await runTurn(p, relay.to, relay.brief, toId, depth + 1, "chat", true);
+        await runTurn(p, relay.to, relayPacket(relay.brief, replyText, byId[toId].name), toId, depth + 1, "chat", true);
       } else if (autoRelayRef.current && allowAuto && depth >= MAX_CHAIN) {
         setNote(`Relay chain paused after ${MAX_CHAIN} hand-offs so it can't run away. Nothing was lost — press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread to carry on.`);
       }
@@ -264,7 +264,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     markRelayDone(p, fromId, mid);
     updProj(p, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: fromId, to: relay.to, auto: false, manual: true, t: Date.now() }] }));
     setMultiMode(false); setActiveId(relay.to);
-    await runTurn(p, relay.to, relay.brief, fromId, 0, "chat", true);
+    await runTurn(p, relay.to, relayPacket(relay.brief, m.text, byId[fromId].name), fromId, 0, "chat", true);
   }
   async function continueRelayFromFeed(f: FeedItem) {
     if (!f.relay || f.relay.done || lockedRef.current) return;
@@ -274,7 +274,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     else updProj(p, pr => ({ ...pr, feed: pr.feed.map(x => x.id === f.id && x.relay ? { ...x, relay: { ...x.relay, done: true } } : x) }));
     updProj(p, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: f.empId, to: relay.to, auto: false, manual: true, t: Date.now() }] }));
     setMultiMode(false); setActiveId(relay.to);
-    await runTurn(p, relay.to, relay.brief, f.empId, 0, "chat", true);
+    await runTurn(p, relay.to, relayPacket(relay.brief, f.text, byId[f.empId].name), f.empId, 0, "chat", true);
   }
 
   /* ── archive (never delete) ── */

@@ -166,7 +166,9 @@ ${roster}
 
 PRODUCT CONTEXT (what the studio is building right now):
 ${projectContext(proj)}
-Apply your expertise to THIS product. If your station is not central to it, contribute from your adjacent strengths and say so in one line. Where a decision has not been made yet, say so and propose a concrete option rather than inventing settled fact.`);
+Apply your expertise to THIS product. If your station is not central to it, contribute from your adjacent strengths and say so in one line. Where a decision has not been made yet, say so and propose a concrete option rather than inventing settled fact.
+
+HOW WORK HAPPENS HERE (v1.3 line rule): you and your teammates work only in text and code inside this console. Nobody here can make, send or open 3D models, images, screenshots, captures, recordings or commits, and nothing is saved on disk. So never wait for, promise or ask for those. Put your whole deliverable in your reply: a written spec with exact numbers (positions, sizes, colours, budgets, timings) or the code itself. When an input is missing, state a sensible assumption, label it ASSUMPTION, and keep the line moving; the owner can correct it later. Real files are produced by Build it from the signed-off plan.`);
 }
 
 const RELAY_RULES = `
@@ -178,7 +180,8 @@ AUTOMATIC RELAY PROTOCOL (chained events):
 - Valid ids: ${ID_LIST}. Use the id, not the name. Never relay to yourself.
 - Default: when your station's output is ready, relay to the NEXT station on the development line. Relay out of order only when the work genuinely needs another station first (e.g. a budget question to tomas or ngozi, a look question to isolde).
 - Only relay when it truly advances the build. Do not bounce work back and forth.
-- If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.`;
+- If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.
+- A relay includes the sender's full reply between "-----" lines. Use the details in it; never ask the sender to resend them.`;
 
 export function systemPromptFor(p: Emp, mode: Mode, proj: Project | null | undefined) {
   const base = baseIdentity(p, proj);
@@ -198,6 +201,15 @@ HOW YOU WORK HERE:
 - Stay in your lane of ownership. When the next step genuinely belongs to a teammate, do your part, then hand off.
 - Never fabricate a settled decision. If it is undecided, propose a concrete option and name who should confirm.
 ` + RELAY_RULES;
+}
+
+/* v1.3: a hand-off carries the sender's full reply (capped), same as the web app. */
+export const RELAY_FULL_MAX = 12000;
+export function relayPacket(brief: string, fullReply: string, fromName: string): string {
+  const full = String(fullReply || "").trim();
+  if (!full) return brief;
+  const cut = full.length > RELAY_FULL_MAX ? full.slice(0, RELAY_FULL_MAX) + `\n[… ${(full.length - RELAY_FULL_MAX).toLocaleString()} more characters are in ${fromName}'s thread.]` : full;
+  return `${brief}\n\n----- ${fromName}'s full reply (use these details; don't ask for them again) -----\n${cut}\n----- End of ${fromName}'s reply -----`;
 }
 
 export function parseRelay(text: string): { clean: string; relay: Relay | null } {

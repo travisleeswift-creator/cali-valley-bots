@@ -234,7 +234,9 @@ ${roster}
 
 PRODUCT CONTEXT (what the studio is building right now):
 ${projectContext(proj)}
-Apply your expertise to THIS product. If your station is not central to it, contribute from your adjacent strengths and say so in one line. Where a decision has not been made yet, say so and propose a concrete option rather than inventing settled fact.`);
+Apply your expertise to THIS product. If your station is not central to it, contribute from your adjacent strengths and say so in one line. Where a decision has not been made yet, say so and propose a concrete option rather than inventing settled fact.
+
+HOW WORK HAPPENS HERE (v1.3 line rule): you and your teammates work only in text and code inside this console. Nobody here can make, send or open 3D models, images, screenshots, captures, recordings or commits, and nothing is saved on disk. So never wait for, promise or ask for those. Put your whole deliverable in your reply: a written spec with exact numbers (positions, sizes, colours, budgets, timings) or the code itself. When an input is missing, state a sensible assumption, label it ASSUMPTION, and keep the line moving; the owner can correct it later. Real files are produced by Build it from the signed-off plan.`);
 }
 
 const RELAY_RULES = `
@@ -246,7 +248,8 @@ AUTOMATIC RELAY PROTOCOL (chained events):
 - Valid ids: ${ID_LIST}. Use the id, not the name. Never relay to yourself.
 - Default: when your station's output is ready, relay to the NEXT station on the development line. Relay out of order only when the work genuinely needs another station first (e.g. a budget question to tomas or ngozi, a look question to isolde).
 - Only relay when it truly advances the build. Do not bounce work back and forth.
-- If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.`;
+- If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.
+- A relay includes the sender's full reply between "-----" lines. Use the details in it; never ask the sender to resend them.`;
 
 /* v1.5 — the visual seats carry a higher bar in every round. */
 const QUALITY_BAR = {
@@ -330,6 +333,17 @@ function codeFilePrompt(p, proj) {
   return baseIdentity(p, proj) + `
 
 CODE BUILD — WRITE ONE FILE. You are writing one file of a complete app your team planned together. Output ONLY the full contents of the requested file, ready to save — no explanation, no markdown fences, no "rest of code here" placeholders. It must work with the other files in the plan: the same file names, paths, element ids, function names and APIs. If a DESIGN & BRAND SUMMARY is given, it is binding for anything visual or interactive: use its colour roles, type scale, spacing, motion and reduced-motion rules, build every component state it names (empty, loading, error, success), and stay inside its performance budget. Where a real value is not known (keys, prices, contact details, figures), leave a clearly marked TODO placeholder rather than inventing one.`;
+}
+
+/* v1.3: a hand-off carries the sender's full reply, so the next station gets the
+   details (numbers, specs, code) and not only the one-line brief. Capped so long
+   threads stay inside a call's size limit. The thread shows only the brief. */
+const RELAY_FULL_MAX = 12000;
+function relayPacket(brief, fullReply, fromName) {
+  const full = String(fullReply || "").trim();
+  if (!full) return brief;
+  const cut = full.length > RELAY_FULL_MAX ? full.slice(0, RELAY_FULL_MAX) + `\n[… ${(full.length - RELAY_FULL_MAX).toLocaleString()} more characters are in ${fromName}'s thread.]` : full;
+  return `${brief}\n\n----- ${fromName}'s full reply (use these details; don't ask for them again) -----\n${cut}\n----- End of ${fromName}'s reply -----`;
 }
 
 function parseRelay(text) {
@@ -688,7 +702,7 @@ const kb2 = n => `${Math.max(1, Math.round((n || 0) / 1024)).toLocaleString()} K
    Everything is inline (no zip or GitHub library), so this file still
    imports nothing but react and still pastes straight into Claude.
 ────────────────────────────────────────────────────────────── */
-const APP_VERSION = "1.1";
+const APP_VERSION = "1.3";
 const GH_TOKEN_KEY = "cali_valley_art_github_v1";   // this browser only — never in the record, a backup, an export or Sync
 const GH_API = "https://api.github.com";
 const MAX_CODE_FILES = 24;
@@ -1524,7 +1538,7 @@ export default function App() {
       if (willAuto) {
         if (dataRef.current.activeProjectId === p) setActiveId(relay.to);
         await sleep(420);
-        await runTurn(p, relay.to, relay.brief, toId, depth + 1, "chat", true);
+        await runTurn(p, relay.to, relay.brief, toId, depth + 1, "chat", true, false, { apiText: relayPacket(relay.brief, replyText, byId[toId].name) });
       }
     }
   }
@@ -1658,7 +1672,7 @@ export default function App() {
     markRelayDone(pid, fromId, mid);
     updProj(pid, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: fromId, to: m.relay.to, auto: false, manual: true, t: Date.now() }] }));
     setActiveId(m.relay.to); setView("chat");
-    await runTurn(pid, m.relay.to, m.relay.brief, fromId, 0, "chat", true);
+    await runTurn(pid, m.relay.to, m.relay.brief, fromId, 0, "chat", true, false, { apiText: relayPacket(m.relay.brief, m.text, byId[fromId].name) });
   }
   async function continueRelayFromFeed(f) {
     if (!f.relay || f.relay.done || locked) return;
@@ -1666,7 +1680,7 @@ export default function App() {
     else updProj(pid, pr => ({ ...pr, feed: pr.feed.map(x => x.id === f.id ? { ...x, relay: { ...x.relay, done: true } } : x) }));
     updProj(pid, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: f.empId, to: f.relay.to, auto: false, manual: true, t: Date.now() }] }));
     setActiveId(f.relay.to); setView("chat");
-    await runTurn(pid, f.relay.to, f.relay.brief, f.empId, 0, "chat", true);
+    await runTurn(pid, f.relay.to, f.relay.brief, f.empId, 0, "chat", true, false, { apiText: relayPacket(f.relay.brief, f.text, byId[f.empId].name) });
   }
 
   /* ── archive (never delete) ── */
