@@ -17,6 +17,7 @@ import { cvOf } from "./cvs";
 
 export const APP_NAME = "Cali Valley Art";
 export const MAX_CHAIN = 8;   // automatic hand-offs per send; after that the chain pauses for the operator
+export const LOOP_VISITS = 2; // v1.4: a chain pauses when work would reach someone for a third time in the same chain
 export const POOL = 3;
 export const STORE_KEY = "cali_valley_art_v1";
 export const SETTINGS_KEY = "cali_valley_art_settings_v1";
@@ -181,7 +182,9 @@ AUTOMATIC RELAY PROTOCOL (chained events):
 - Default: when your station's output is ready, relay to the NEXT station on the development line. Relay out of order only when the work genuinely needs another station first (e.g. a budget question to tomas or ngozi, a look question to isolde).
 - Only relay when it truly advances the build. Do not bounce work back and forth.
 - If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.
-- A relay includes the sender's full reply between "-----" lines. Use the details in it; never ask the sender to resend them.`;
+- A relay includes the sender's full reply between "-----" lines. Use the details in it; never ask the sender to resend them.
+- Items that need a real run (measurements, captures, generated test vectors, device tests) or the operator's decision are not a reason to hand off. List them under "Open items" with an owner, and keep the line moving forward to the next station.
+- Do not send work back to a teammate who has already had it in this run unless the work cannot continue without them. The console pauses a chain that keeps coming back to the same people.`;
 
 export function systemPromptFor(p: Emp, mode: Mode, proj: Project | null | undefined) {
   const base = baseIdentity(p, proj);

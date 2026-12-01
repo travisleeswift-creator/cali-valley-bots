@@ -28,6 +28,7 @@ import { DOC_ACCEPT, DOC_TEXT_LIMIT, attachmentNames, formatAttachedDocs, isDocF
 
 const APP_NAME = "Cali Valley Art";
 const MAX_CHAIN = 8;   // automatic hand-offs per send; after that the chain pauses for the operator
+const LOOP_VISITS = 2; // v1.4: a chain pauses when work would reach someone for a third time in the same chain
 const POOL = 3;
 const STORE_KEY = "cali_valley_art_v1";
 const SETTINGS_KEY = "cali_valley_art_settings_v1";
@@ -249,7 +250,9 @@ AUTOMATIC RELAY PROTOCOL (chained events):
 - Default: when your station's output is ready, relay to the NEXT station on the development line. Relay out of order only when the work genuinely needs another station first (e.g. a budget question to tomas or ngozi, a look question to isolde).
 - Only relay when it truly advances the build. Do not bounce work back and forth.
 - If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.
-- A relay includes the sender's full reply between "-----" lines. Use the details in it; never ask the sender to resend them.`;
+- A relay includes the sender's full reply between "-----" lines. Use the details in it; never ask the sender to resend them.
+- Items that need a real run (measurements, captures, generated test vectors, device tests) or the operator's decision are not a reason to hand off. List them under "Open items" with an owner, and keep the line moving forward to the next station.
+- Do not send work back to a teammate who has already had it in this run unless the work cannot continue without them. The console pauses a chain that keeps coming back to the same people.`;
 
 /* v1.5 — the visual seats carry a higher bar in every round. */
 const QUALITY_BAR = {
@@ -702,7 +705,7 @@ const kb2 = n => `${Math.max(1, Math.round((n || 0) / 1024)).toLocaleString()} K
    Everything is inline (no zip or GitHub library), so this file still
    imports nothing but react and still pastes straight into Claude.
 ────────────────────────────────────────────────────────────── */
-const APP_VERSION = "1.3";
+const APP_VERSION = "1.4";
 const GH_TOKEN_KEY = "cali_valley_art_github_v1";   // this browser only — never in the record, a backup, an export or Sync
 const GH_API = "https://api.github.com";
 const MAX_CODE_FILES = 24;
@@ -1517,12 +1520,15 @@ export default function App() {
     } catch (e) {
       const code = e && e.message ? e.message : "unknown";
       setBusyOn(toId, false);
-      setThread(p, toId, t => [...t, { mid: uid("m"), role: "assistant", isError: true, errCode: code, ts: Date.now(), text: errorLine(code), retry: { text: apiText, fromId, depth, mode, allowAuto, ...(opts && opts.apiText && text && opts.apiText !== text ? { displayText: text } : {}), ...(opts && opts.attachments && opts.attachments.length ? { attachments: opts.attachments } : {}) } }]);
+      setThread(p, toId, t => [...t, { mid: uid("m"), role: "assistant", isError: true, errCode: code, ts: Date.now(), text: errorLine(code), retry: { text: apiText, fromId, depth, mode, allowAuto, ...(opts && opts.path && opts.path.length ? { path: opts.path } : {}), ...(opts && opts.apiText && text && opts.apiText !== text ? { displayText: text } : {}), ...(opts && opts.attachments && opts.attachments.length ? { attachments: opts.attachments } : {}) } }]);
       setDataNote(`${first(byId[toId].name)} couldn't be reached (${code}) — nothing was lost, press Retry in their thread.`);
       return;
     }
 
-    const willAuto = !!relay && autoRelay && allowAuto && depth < MAX_CHAIN;
+    /* v1.4 loop guard: every station this chain has reached, in order */
+    const path = [...((opts && opts.path) || []), toId];
+    const loopHit = !!relay && path.filter(id => id === relay.to).length >= LOOP_VISITS;
+    const willAuto = !!relay && autoRelay && allowAuto && depth < MAX_CHAIN && !loopHit;
     const mid = uid("m");
     const source = mode === "multi" ? "broadcast" : (fromId ? "relay" : "chat");
     const relayObj = relay ? { ...relay, done: willAuto } : null;
@@ -1533,12 +1539,14 @@ export default function App() {
 
     if (relay) {
       updProj(p, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: toId, to: relay.to, auto: willAuto, t: Date.now() }] }));
-      if (!willAuto && autoRelay && allowAuto && depth >= MAX_CHAIN)
+      if (!willAuto && autoRelay && allowAuto && loopHit)
+        setDataNote(`Hand-offs paused: the work was going back to ${first(byId[relay.to].name)} for a third time in this chain (${[...path, relay.to].map(id => first(byId[id].name)).join(" → ")}). Nothing was lost. To move the line on, message the next station yourself, or press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread if you want that hand-off.`);
+      else if (!willAuto && autoRelay && allowAuto && depth >= MAX_CHAIN)
         setDataNote(`Relay chain paused after ${MAX_CHAIN} hand-offs so it can't run away. Nothing was lost — press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread to carry on.`);
       if (willAuto) {
         if (dataRef.current.activeProjectId === p) setActiveId(relay.to);
         await sleep(420);
-        await runTurn(p, relay.to, relay.brief, toId, depth + 1, "chat", true, false, { apiText: relayPacket(relay.brief, replyText, byId[toId].name) });
+        await runTurn(p, relay.to, relay.brief, toId, depth + 1, "chat", true, false, { apiText: relayPacket(relay.brief, replyText, byId[toId].name), path });
       }
     }
   }
@@ -1579,6 +1587,7 @@ export default function App() {
     const retryOpts = {};
     if (m.retry.displayText) { retryOpts.apiText = text; }
     if (m.retry.attachments && m.retry.attachments.length) retryOpts.attachments = m.retry.attachments;
+    if (m.retry.path && m.retry.path.length) retryOpts.path = m.retry.path;
     await runTurn(pid, empId, m.retry.displayText || text, fromId, depth || 0, mode || "chat", allowAuto !== false, true, retryOpts);
   }
 

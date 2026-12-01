@@ -1,5 +1,13 @@
 # Cali Valley Art
 
+## 1.4 — 1 Dec 2026 · Loop guard and size guard
+Travis's request ("yes make the 2 fixes") after the line looped: Tomás, Mateo, Dmitri and Rafael passed work between themselves 11 times in 8 minutes on one topic, and stations 6–13 were never reached.
+- **Loop guard.** A chain now remembers who it has reached. If a hand-off would take the work to someone for a third time in the same chain, the chain pauses and the note shows the path (e.g. Rafael → Dmitri → Mateo → Tomás → Dmitri → Mateo → Tomás → Mateo). Nothing is lost: the hand-off waits behind its Continue button. The path is kept through a Retry. Web and phone.
+- **Two new relay rules.** Items that need a real run (measurements, captures, generated test vectors, device tests) or the operator's decision go under "Open items" with an owner, and are not a reason to hand off. Don't send work back to someone who has already had it in this run unless the work can't continue without them. Web and phone.
+- **Size guard for long chats (Claude console only, `claude-chat-console` branch).** When one call would pass Claude's size limit, the oldest messages of that member's thread are left out of that call only, with a note telling the member. The CV, the brief and the newest messages stay. The thread and Records keep every message. This runs after the existing steps for attached documents and War Room takes.
+- Version shown in the app: 1.4. Phone app 1.4.0.
+- Unchanged: data, storage keys, CVs, team, gates, full hand-offs and the pause after 8 hand-offs.
+
 ## 1.3 — 1 Dec 2026 · Full hand-offs and the text-and-code line rule
 Travis's request ("fix both") after the line stalled at station 7 (Odalys).
 - **Hand-offs carry the full reply.** A relay used to send the next station only the sender's one-line brief, so Odalys never saw Isolde's frame C camera and palette numbers. Now the next station receives the brief plus the sender's full reply (up to 12,000 characters; anything longer is noted as being in the sender's thread). The thread still shows only the brief. Applies to automatic relays and to the Continue buttons in a thread and in the feed. Web (`src/App.jsx`) and phone (`expo/src/lib/core.ts`, `store.tsx`).

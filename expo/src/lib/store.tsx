@@ -7,7 +7,7 @@ import { AppState } from "react-native";
 import * as Crypto from "expo-crypto";
 import { callClaude, errorLine, setAI } from "./ai";
 import {
-  APP_NAME, DEFAULT_MAX_TOKENS, DEFAULT_SETTINGS, DEFAULT_SYNC_URL, EMPLOYEES, EXPORT_NUDGE_DAYS, MAX_CHAIN, POOL, SETTINGS_KEY, STORE_KEY,
+  APP_NAME, DEFAULT_MAX_TOKENS, DEFAULT_SETTINGS, DEFAULT_SYNC_URL, EMPLOYEES, EXPORT_NUDGE_DAYS, LOOP_VISITS, MAX_CHAIN, POOL, SETTINGS_KEY, STORE_KEY,
   byId, feedId, first, freshRoot, mergeRoot, newProject, normalizeForAPI, normalizeRoot, parseRelay, rootFromAny, runPool, signoffRecord, sleep, slug,
   systemPromptFor, uid,
   type FeedItem, type Gates, type LedgerEntry, type Mode, type Msg, type Project, type Rec, type Root, type Settings, type War, relayPacket
@@ -166,7 +166,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   /* ── core turn (same flow as the web console) ── */
-  async function runTurn(p: string, toId: string, text: string, fromId: string | null, depth: number, mode: Mode = "chat", allowAuto = true, isRetry = false, brief?: string): Promise<void> {
+  async function runTurn(p: string, toId: string, text: string, fromId: string | null, depth: number, mode: Mode = "chat", allowAuto = true, isRetry = false, brief?: string, chainPath?: string[]): Promise<void> {
     const fromName = fromId ? byId[fromId].name : null;
     const label = fromName ? `[Relay from ${fromName}] ${text}` : (mode === "multi" ? `[Broadcast to the team] ${text}` : text);
     const userMsg: Msg = { mid: uid("m"), role: "user", text: label, kind: fromName ? "relay-in" : (mode === "multi" ? "broadcast-in" : "user"), ts: Date.now() };
@@ -192,7 +192,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
 
     /* the chain stops on its own after MAX_CHAIN automatic hand-offs, or the moment auto-relay is switched off */
-    const willAuto = !!relay && autoRelayRef.current && allowAuto && depth < MAX_CHAIN;
+    /* v1.4 loop guard: every station this chain has reached, in order */
+    const path = [...(chainPath || []), toId];
+    const loopHit = !!relay && path.filter(id => id === relay!.to).length >= LOOP_VISITS;
+    const willAuto = !!relay && autoRelayRef.current && allowAuto && depth < MAX_CHAIN && !loopHit;
     const mid = uid("m");
     const source = mode === "multi" ? "broadcast" : (fromId ? "relay" : "chat");
     const relayObj = relay ? { ...relay, done: willAuto } : null;
@@ -206,7 +209,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (willAuto) {
         if (dataRef.current.activeProjectId === p) setActiveId(relay.to);
         await sleep(420);
-        await runTurn(p, relay.to, relayPacket(relay.brief, replyText, byId[toId].name), toId, depth + 1, "chat", true, false, relay.brief);
+        await runTurn(p, relay.to, relayPacket(relay.brief, replyText, byId[toId].name), toId, depth + 1, "chat", true, false, relay.brief, path);
+      } else if (autoRelayRef.current && allowAuto && loopHit) {
+        setNote(`Hand-offs paused: the work was going back to ${first(byId[relay.to].name)} for a third time in this chain (${[...path, relay.to].map(id => first(byId[id].name)).join(" → ")}). Nothing was lost. To move the line on, message the next station yourself, or press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread if you want that hand-off.`);
       } else if (autoRelayRef.current && allowAuto && depth >= MAX_CHAIN) {
         setNote(`Relay chain paused after ${MAX_CHAIN} hand-offs so it can't run away. Nothing was lost — press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread to carry on.`);
       }
