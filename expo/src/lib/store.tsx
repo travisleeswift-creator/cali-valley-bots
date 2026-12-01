@@ -195,7 +195,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     /* v1.4 loop guard: every station this chain has reached, in order */
     const path = [...(chainPath || []), toId];
     const loopHit = !!relay && path.filter(id => id === relay!.to).length >= LOOP_VISITS;
-    const willAuto = !!relay && autoRelayRef.current && allowAuto && depth < MAX_CHAIN && !loopHit;
+    /* v1.5 end-of-line stop: the last station's hand-offs wait for the operator */
+    const endOfLine = !!relay && toId === EMPLOYEES[EMPLOYEES.length - 1].id;
+    const willAuto = !!relay && autoRelayRef.current && allowAuto && depth < MAX_CHAIN && !loopHit && !endOfLine;
     const mid = uid("m");
     const source = mode === "multi" ? "broadcast" : (fromId ? "relay" : "chat");
     const relayObj = relay ? { ...relay, done: willAuto } : null;
@@ -210,6 +212,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (dataRef.current.activeProjectId === p) setActiveId(relay.to);
         await sleep(420);
         await runTurn(p, relay.to, relayPacket(relay.brief, replyText, byId[toId].name), toId, depth + 1, "chat", true, false, relay.brief, path);
+      } else if (autoRelayRef.current && allowAuto && endOfLine) {
+        setNote(`${first(byId[toId].name)} is the last station on the line, so the run stops here. Their open items are in their reply. Nothing was lost: press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread only if you want another lap.`);
       } else if (autoRelayRef.current && allowAuto && loopHit) {
         setNote(`Hand-offs paused: the work was going back to ${first(byId[relay.to].name)} for a third time in this chain (${[...path, relay.to].map(id => first(byId[id].name)).join(" → ")}). Nothing was lost. To move the line on, message the next station yourself, or press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread if you want that hand-off.`);
       } else if (autoRelayRef.current && allowAuto && depth >= MAX_CHAIN) {

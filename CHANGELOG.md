@@ -1,5 +1,12 @@
 # Cali Valley Art
 
+## 1.5 — 1 Dec 2026 · End-of-line stop and full carried lists
+Travis's request ("Yes, add both") after the line reached Mateo (station 14) and started a second lap on its own, and after Dmitri's 14-item list was passed along as "unchanged" and never arrived.
+- **End-of-line stop.** A hand-off from the last station on the line (Mateo) no longer fires on its own. The run stops, the note says so, and the hand-off waits behind its Continue button if Travis wants another lap. Web and phone.
+- **Two new relay rules.** Carried lists and open items are copied in full, never written as "unchanged" (the next teammate sees only the sender's reply). The last station ends the run with the open items and owners and doesn't relay unless the operator asks. Web and phone.
+- Version shown in the app: 1.5. Phone app 1.5.0.
+- Unchanged: data, storage keys, CVs, team, gates, full hand-offs, the loop guard, the size guard and the pause after 8 hand-offs.
+
 ## 1.4 — 1 Dec 2026 · Loop guard and size guard
 Travis's request ("yes make the 2 fixes") after the line looped: Tomás, Mateo, Dmitri and Rafael passed work between themselves 11 times in 8 minutes on one topic, and stations 6–13 were never reached.
 - **Loop guard.** A chain now remembers who it has reached. If a hand-off would take the work to someone for a third time in the same chain, the chain pauses and the note shows the path (e.g. Rafael → Dmitri → Mateo → Tomás → Dmitri → Mateo → Tomás → Mateo). Nothing is lost: the hand-off waits behind its Continue button. The path is kept through a Retry. Web and phone.

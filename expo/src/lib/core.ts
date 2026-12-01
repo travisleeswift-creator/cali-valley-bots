@@ -184,7 +184,9 @@ AUTOMATIC RELAY PROTOCOL (chained events):
 - If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.
 - A relay includes the sender's full reply between "-----" lines. Use the details in it; never ask the sender to resend them.
 - Items that need a real run (measurements, captures, generated test vectors, device tests) or the operator's decision are not a reason to hand off. List them under "Open items" with an owner, and keep the line moving forward to the next station.
-- Do not send work back to a teammate who has already had it in this run unless the work cannot continue without them. The console pauses a chain that keeps coming back to the same people.`;
+- Do not send work back to a teammate who has already had it in this run unless the work cannot continue without them. The console pauses a chain that keeps coming back to the same people.
+- When you carry a list or open items forward from an earlier teammate, copy it in full in your reply. Never write "unchanged" or "as before" in place of the list: the next teammate sees only your reply.
+- ${EMPLOYEES[EMPLOYEES.length - 1].id} is the last station on the line. The last station ends the run: close with the open items and their owners, and do not relay unless the operator asks for another lap. The console holds any hand-off from the last station until the operator presses Continue.`;
 
 export function systemPromptFor(p: Emp, mode: Mode, proj: Project | null | undefined) {
   const base = baseIdentity(p, proj);

@@ -252,7 +252,9 @@ AUTOMATIC RELAY PROTOCOL (chained events):
 - If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.
 - A relay includes the sender's full reply between "-----" lines. Use the details in it; never ask the sender to resend them.
 - Items that need a real run (measurements, captures, generated test vectors, device tests) or the operator's decision are not a reason to hand off. List them under "Open items" with an owner, and keep the line moving forward to the next station.
-- Do not send work back to a teammate who has already had it in this run unless the work cannot continue without them. The console pauses a chain that keeps coming back to the same people.`;
+- Do not send work back to a teammate who has already had it in this run unless the work cannot continue without them. The console pauses a chain that keeps coming back to the same people.
+- When you carry a list or open items forward from an earlier teammate, copy it in full in your reply. Never write "unchanged" or "as before" in place of the list: the next teammate sees only your reply.
+- ${EMPLOYEES[EMPLOYEES.length - 1].id} is the last station on the line. The last station ends the run: close with the open items and their owners, and do not relay unless the operator asks for another lap. The console holds any hand-off from the last station until the operator presses Continue.`;
 
 /* v1.5 — the visual seats carry a higher bar in every round. */
 const QUALITY_BAR = {
@@ -705,7 +707,7 @@ const kb2 = n => `${Math.max(1, Math.round((n || 0) / 1024)).toLocaleString()} K
    Everything is inline (no zip or GitHub library), so this file still
    imports nothing but react and still pastes straight into Claude.
 ────────────────────────────────────────────────────────────── */
-const APP_VERSION = "1.4";
+const APP_VERSION = "1.5";
 const GH_TOKEN_KEY = "cali_valley_art_github_v1";   // this browser only — never in the record, a backup, an export or Sync
 const GH_API = "https://api.github.com";
 const MAX_CODE_FILES = 24;
@@ -1528,7 +1530,9 @@ export default function App() {
     /* v1.4 loop guard: every station this chain has reached, in order */
     const path = [...((opts && opts.path) || []), toId];
     const loopHit = !!relay && path.filter(id => id === relay.to).length >= LOOP_VISITS;
-    const willAuto = !!relay && autoRelay && allowAuto && depth < MAX_CHAIN && !loopHit;
+    /* v1.5 end-of-line stop: the last station's hand-offs wait for the operator */
+    const endOfLine = !!relay && toId === EMPLOYEES[EMPLOYEES.length - 1].id;
+    const willAuto = !!relay && autoRelay && allowAuto && depth < MAX_CHAIN && !loopHit && !endOfLine;
     const mid = uid("m");
     const source = mode === "multi" ? "broadcast" : (fromId ? "relay" : "chat");
     const relayObj = relay ? { ...relay, done: willAuto } : null;
@@ -1539,7 +1543,9 @@ export default function App() {
 
     if (relay) {
       updProj(p, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: toId, to: relay.to, auto: willAuto, t: Date.now() }] }));
-      if (!willAuto && autoRelay && allowAuto && loopHit)
+      if (!willAuto && autoRelay && allowAuto && endOfLine)
+        setDataNote(`${first(byId[toId].name)} is the last station on the line, so the run stops here. Their open items are in their reply. Nothing was lost: press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread only if you want another lap.`);
+      else if (!willAuto && autoRelay && allowAuto && loopHit)
         setDataNote(`Hand-offs paused: the work was going back to ${first(byId[relay.to].name)} for a third time in this chain (${[...path, relay.to].map(id => first(byId[id].name)).join(" → ")}). Nothing was lost. To move the line on, message the next station yourself, or press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread if you want that hand-off.`);
       else if (!willAuto && autoRelay && allowAuto && depth >= MAX_CHAIN)
         setDataNote(`Relay chain paused after ${MAX_CHAIN} hand-offs so it can't run away. Nothing was lost — press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread to carry on.`);
