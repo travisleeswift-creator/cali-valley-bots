@@ -1,4 +1,4 @@
-/* The studio shell: top bar with the project switcher, six tabs, and a
+/* The studio shell: top bar with the project switcher, seven tabs, and a
    floating tab bar whose pill slides to the active tab. */
 import { type ComponentProps, useEffect, useState } from "react";
 import { Keyboard, Platform, StyleSheet, Text, View } from "react-native";
@@ -14,6 +14,7 @@ import { C, F, alpha } from "../../ui/theme";
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>["tabBar"]>>[0];
 
 const TABS: { name: string; label: string; icon: IconName }[] = [
+  { name: "line", label: "Line", icon: "line" },
   { name: "team", label: "Team", icon: "chat" },
   { name: "inbox", label: "Inbox", icon: "inbox" },
   { name: "war", label: "War", icon: "war" },
@@ -61,8 +62,8 @@ function TabBar({ state, emitter, navigateToTab }: TabBarProps) {
           };
           return (
             <Press key={route.key} onPress={onPress} label={tab.label} style={st.tab}>
-              <Icon name={tab.icon} size={21} color={on ? C.gold2 : C.muted} weight={on ? 1.8 : 1.6} />
-              <Text style={{ fontFamily: on ? F.bodyB : F.bodyM, fontSize: 9.5, color: on ? C.gold2 : C.muted, marginTop: 3 }}>{tab.label}</Text>
+              <Icon name={tab.icon} size={19} color={on ? C.gold2 : C.muted} weight={on ? 1.8 : 1.6} />
+              <Text style={{ fontFamily: on ? F.bodyB : F.bodyM, fontSize: 8.5, color: on ? C.gold2 : C.muted, marginTop: 2 }}>{tab.label}</Text>
               {tab.name === "inbox" && unread > 0 && <View style={st.badge}><Text style={st.badgeText}>{unread > 99 ? "99+" : unread}</Text></View>}
               {tab.name === "inbox" && unread === 0 && pendingHandoffs > 0 && <View style={st.dot} />}
             </Press>

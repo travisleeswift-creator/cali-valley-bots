@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.0 — 5 Dec 2026 · Cali Valley Art 1.5 standard
+
+**Bots is brought up to the standard of Cali Valley Art 1.5.** Travis's request: "adjusted and brought up to cv art v1.5 standards". Every saved record, backup, Sync blob and ledger entry loads exactly as it did: the data key (`cali_valley_bots_v1`), settings key, attachment key, Sync key derivation and KV namespace, the GT import keys and the ledger gate keys (`levi`, `jonas`) are unchanged. Rollback: tag `v2.2-pre-art-standard`.
+
+- **Development line.** The 11 specialists now work one station each, in build order: Elena (brief and scope) → Marcus (architecture) → Amara (design) → Kai (backend) → Levi (security, the Crypto gate) → Diego (platform and PWA) → Alexander (web) → Sophia (mobile) → Isabella (media and formats) → Nicole (deploy) → Jonas (QA gate). New **Line** view with the lit station strip, phase cards (inputs, outputs, gates), Full CV and Open chat buttons, and **Start the line** (a brief enters at station 1 and hands down).
+- **CVs in the Art format.** Each CV is now 9,000 to 13,600 characters (was 4,200 to 7,900): personal statement, background, career highlights, experience, a results table, education, talks, awards, skills, tools, languages, community, interests, references and a job-role section (owns, responsibilities, quality standards, definition of done, escalation, standing hand-offs). The original career record is carried unchanged at the end of each CV, and name, title, pod, owns and dossier are unchanged. Persona notice on every CV.
+- **Prompts.** Every call starts with the full CV, the station on the line, inputs and outputs, responsibilities, standards, definition of done, escalation and hand-offs, then the line and the roster.
+- **Relay (Art 1.3 to 1.5).** Hand-offs carry the sender's full reply (up to 12,000 characters). Loop guard: a chain pauses when work would reach someone a third time. End-of-line stop: Jonas's hand-off waits behind Continue. Open-items rule, no "unchanged" for carried lists, text-and-code line rule.
+- **Document upload** (text, PDF, Word) in the War Room and at station 1, read on the device; file names filed in Records. Adds the `mammoth` and `pdfjs-dist` packages (loaded only when a file is attached).
+- **Team folder.** `team/TEAM.md` (handbook), `team/team.json`, `team/cvs/`, `team/avatars/` (SVG monograms), `team/line.json`, and `team/source/` (the data and `render_bots.py`). `npm run team` regenerates the web and phone CVs.
+- **Look.** The Art neon identity (aurora, glass panels, lit Line, neon avatars) with the Bots name and valley mark. Ledger gates are now a list (`GATES`), still keyed `levi` and `jonas`.
+- Version 3.0. Tests: `test:v30` (32 checks) added; the v1.4, v1.5 and v2.1 checks updated for the new imports, dependencies and version.
+- **Phone app (`expo/`) 3.0.0:** the Line tab and Start the line, relay rules 1.3–1.5 (full hand-offs, loop guard, end-of-line stop), neon look and avatars, and text-file attach in the War Room and at station 1. Storage keys and Sync derivation are unchanged. PDF and Word attach stay on the website (the phone does not load those libraries).
+
 ## v2.2 — 27 Nov 2026
 
 **Install it as an app.** v2.1 unchanged underneath: the same 11 full CVs sent first on every call ("YOUR FULL CV"), the same features, the same storage key (`cali_valley_bots_v1`), the same SYNC KV binding and `/api/sync/` behaviour, the same Worker code. `src/App.jsx` still imports only `react`.

@@ -1,25 +1,26 @@
-/* Brand tokens — the same palette as the web app: deep night navy, sunset
-   gold, coral and teal accents, glassy panels. */
+/* Brand tokens — the same neon palette as the v3.0 web app: near-black
+   navy base, cyan / magenta / electric-violet neon, Cali gold, glassy panels.
+   (coral → neon magenta, teal → neon cyan; key names kept so screens don't change.) */
 export const C = {
-  night: "#060917",
-  ink: "#0B1026",
-  navy: "#131A3C",
-  navy2: "#1A2350",
-  panel: "rgba(160,178,255,0.055)",
-  panel2: "rgba(160,178,255,0.095)",
-  well: "rgba(6,9,23,0.5)",
-  hair: "rgba(190,205,255,0.13)",
-  hair2: "rgba(190,205,255,0.24)",
-  text: "#EEF0FA",
-  muted: "#8F98BA",
-  dim: "#6F789B",
-  gold: "#F4B860",
-  gold2: "#FFD98A",
-  coral: "#F2785C",
-  teal: "#4FD1C5",
-  violet: "#9B8CE0",
-  green: "#7FD6A8",
-  onGold: "#22160A",
+  night: "#04050D",
+  ink: "#070814",
+  navy: "#0E1030",
+  navy2: "#161944",
+  panel: "rgba(140,160,255,0.06)",
+  panel2: "rgba(140,160,255,0.11)",
+  well: "rgba(4,5,13,0.55)",
+  hair: "rgba(150,170,255,0.14)",
+  hair2: "rgba(150,170,255,0.28)",
+  text: "#F1F3FF",
+  muted: "#8E95C2",
+  dim: "#6A71A0",
+  gold: "#FFC23D",
+  gold2: "#FFE58A",
+  coral: "#FF3DCB",
+  teal: "#22E5FF",
+  violet: "#9D6BFF",
+  green: "#3DFF9A",
+  onGold: "#1A1204",
 };
 
 export const F = {

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { FlatList, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
-import { byId, day, first, ledgerDecision, ledgerNotes, stamp, type LedgerEntry } from "../../lib/core";
+import { GATES, allGates, byId, day, first, ledgerDecision, ledgerNotes, stamp, type LedgerEntry } from "../../lib/core";
 import { allBuildsDoc, buildDoc, buildMarkdown, ledgerDoc } from "../../lib/exports";
 import { useStore } from "../../lib/store";
 import { Avatar } from "../../ui/brand";
@@ -20,8 +20,8 @@ export default function Ledger() {
   const ledger = proj.ledger;
   const [filter, setFilter] = useState<Filter>("all");
   const [correcting, setCorrecting] = useState<CorrectTarget>(null);
-  const gated = ledger.filter(e => e.gates.levi && e.gates.jonas).length;
-  const items = [...ledger].reverse().filter(e => filter === "gated" ? (e.gates.levi && e.gates.jonas) : filter === "partial" ? (!e.gates.levi || !e.gates.jonas) : true);
+  const gated = ledger.filter(e => allGates(e.gates)).length;
+  const items = [...ledger].reverse().filter(e => filter === "gated" ? allGates(e.gates) : filter === "partial" ? !allGates(e.gates) : true);
 
   const copyBuild = async (e: LedgerEntry) => {
     try { await Clipboard.setStringAsync(buildMarkdown(proj, e)); S.setNote(`Build #${e.n} "${e.title}" copied — paste it anywhere.`); }
@@ -60,8 +60,7 @@ export default function Ledger() {
               <View style={[kit.row, { marginTop: 9 }]}>
                 {o && <Avatar emp={o} size={22} />}
                 <Text style={{ fontFamily: F.bodyM, fontSize: 12.5, color: C.text }}>{o ? o.name : e.empId}</Text>
-                <Pill text={e.gates.levi ? "Crypto ✓" : "Crypto —"} color={e.gates.levi ? C.green : C.muted} filled={!!e.gates.levi} />
-                <Pill text={e.gates.jonas ? "QA ✓" : "QA —"} color={e.gates.jonas ? C.green : C.muted} filled={!!e.gates.jonas} />
+                {GATES.map(g => <Pill key={g.key} text={`${g.label} ${e.gates[g.key] ? "✓" : "—"}`} color={e.gates[g.key] ? C.green : C.muted} filled={!!e.gates[g.key]} />)}
                 {corrected && <Pill text="corrected · original kept" color={C.violet} />}
               </View>
               {!!ledgerDecision(e) && <Text selectable style={[kit.body, { fontSize: 14, marginTop: 10 }]}><Text style={{ fontFamily: F.bodyB, color: o ? o.accent : C.green }}>Decision: </Text>{ledgerDecision(e)}</Text>}

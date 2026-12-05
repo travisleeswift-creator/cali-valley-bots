@@ -1,5 +1,7 @@
 # Cali Valley Bots — phone app (Expo)
 
+> **v3.0 — Art 1.5 standard.** The 11 specialists work on one development line (Line tab, Start the line). Relay rules 1.3–1.5, neon look, and text-file attach in the War Room and at station 1. Storage key stays `cali_valley_bots_v1`. App version 3.0.0.
+
 The same 11-worker team console as the web app, built natively with Expo Router, TypeScript, `react-native-svg` and Reanimated.
 
 ## Run it

@@ -75,8 +75,8 @@ console.log("rules");
 {
   const app = fs.readFileSync("src/App.jsx", "utf8");
   const imports = app.match(/^import .*$/gm);
-  ok(imports.length === 1 && imports[0] === 'import { useState, useEffect, useRef } from "react";', "App.jsx still imports only react");
-  ok(!/"dependencies"/.test(fs.readFileSync("package.json", "utf8").replace(/"devDependencies"/, "")) || JSON.stringify(Object.keys(JSON.parse(fs.readFileSync("package.json", "utf8")).dependencies || {})) === JSON.stringify(Object.keys(JSON.parse(fs.readFileSync("package.json", "utf8")).dependencies || {}).filter(d => ["react", "react-dom"].includes(d))), "no new dependencies");
+  ok(imports.length === 2 && imports[0] === 'import { useState, useEffect, useRef } from "react";' && /from "\.\/docText\.js";$/.test(imports[1]), "App.jsx imports only react and ./docText.js (v3.0: document upload)");
+  ok(JSON.stringify(Object.keys(JSON.parse(fs.readFileSync("package.json", "utf8")).dependencies || {}).sort()) === JSON.stringify(["mammoth", "pdfjs-dist", "react", "react-dom"]), "dependencies: react, react-dom, and (v3.0 document upload) mammoth, pdfjs-dist");
 }
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp);

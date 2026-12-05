@@ -1,7 +1,7 @@
 {
   "name": "cali-valley-bots",
   "private": true,
-  "version": "2.2.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,11 +12,15 @@
     "test:v14": "node tests/v14-unit.mjs",
     "test:v15": "node tests/v15-unit.mjs",
     "test:v151": "node tests/v151-unit.mjs",
-    "test:v21": "node tests/v21-unit.mjs"
+    "test:v21": "node tests/v21-unit.mjs",
+    "team": "node scripts/gen-team.mjs",
+    "test:v30": "node tests/v30-unit.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "mammoth": "^1.13.0",
+    "pdfjs-dist": "^4.10.38"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",

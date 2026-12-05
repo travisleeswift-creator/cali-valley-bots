@@ -5,3 +5,6 @@ tests/.sample-*.zip
 tests/.app-under-test.mjs
 tests/.app-under-test-v14.mjs
 tests/.app-under-test-v15.mjs
+tests/.app-under-test-v21.mjs
+tests/.app-under-test-v30.mjs
+__pycache__

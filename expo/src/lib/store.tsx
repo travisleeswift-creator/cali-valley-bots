@@ -7,10 +7,10 @@ import { AppState } from "react-native";
 import * as Crypto from "expo-crypto";
 import { callClaude, errorLine, setAI } from "./ai";
 import {
-  APP_NAME, DEFAULT_MAX_TOKENS, DEFAULT_SETTINGS, DEFAULT_SYNC_URL, EMPLOYEES, EXPORT_NUDGE_DAYS, MAX_CHAIN, POOL, SETTINGS_KEY, STORE_KEY,
-  byId, feedId, first, freshRoot, mergeRoot, newProject, normalizeForAPI, normalizeRoot, parseRelay, rootFromAny, runPool, signoffRecord, sleep, slug,
+  APP_NAME, DEFAULT_MAX_TOKENS, DEFAULT_SETTINGS, DEFAULT_SYNC_URL, EMPLOYEES, EXPORT_NUDGE_DAYS, LOOP_VISITS, MAX_CHAIN, POOL, SETTINGS_KEY, STORE_KEY,
+  byId, feedId, first, freshRoot, mergeRoot, newProject, normalizeForAPI, normalizeRoot, parseRelay, relayPacket, rootFromAny, runPool, signoffRecord, sleep, slug,
   systemPromptFor, uid,
-  type FeedItem, type Gates, type LedgerEntry, type Mode, type Msg, type Project, type Rec, type Root, type Settings, type War,
+  type FeedItem, type Gates, type LedgerEntry, type Mode, type Msg, type Project, type Rec, type Root, type Settings , type War
 } from "./core";
 import { openJSON, sealJSON, syncKeys } from "./crypto";
 import { backupDoc, pickBackupText, shareDoc, type Doc } from "./exports";
@@ -30,6 +30,7 @@ type Store = {
   busy: Set<string>; warRunning: boolean; syncing: boolean; locked: boolean;
   unread: number; pendingHandoffs: number; exportDue: boolean; canSync: boolean;
   send: (text: string) => Promise<void>;
+  startLine: (text: string) => Promise<void>;
   retryTurn: (empId: string, mid: string) => Promise<void>;
   testLink: (empId: string) => Promise<void>;
   continueRelayFromThread: (fromId: string, mid: string) => Promise<void>;
@@ -166,10 +167,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   /* ── core turn (same flow as the web console) ── */
-  async function runTurn(p: string, toId: string, text: string, fromId: string | null, depth: number, mode: Mode = "chat", allowAuto = true, isRetry = false): Promise<void> {
+  async function runTurn(p: string, toId: string, text: string, fromId: string | null, depth: number, mode: Mode = "chat", allowAuto = true, isRetry = false, brief?: string, chainPath?: string[]): Promise<void> {
     const fromName = fromId ? byId[fromId].name : null;
     const label = fromName ? `[Relay from ${fromName}] ${text}` : (mode === "multi" ? `[Broadcast to the team] ${text}` : text);
     const userMsg: Msg = { mid: uid("m"), role: "user", text: label, kind: fromName ? "relay-in" : (mode === "multi" ? "broadcast-in" : "user"), ts: Date.now() };
+    if (fromName && brief) userMsg.displayText = `[Relay from ${fromName}] ${brief}`;
     const proj = dataRef.current.projects[p];
     const base = [...(proj.threads[toId] || []), userMsg];
     setThread(p, toId, t => [...t, userMsg]);
@@ -185,13 +187,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch (e: any) {
       const code = e && e.message ? String(e.message) : "unknown";
       setBusyOn(toId, false);
-      setThread(p, toId, t => [...t, { mid: uid("m"), role: "assistant", isError: true, errCode: code, ts: Date.now(), text: errorLine(code), retry: { text, fromId, depth, mode, allowAuto } }]);
+      setThread(p, toId, t => [...t, { mid: uid("m"), role: "assistant", isError: true, errCode: code, ts: Date.now(), text: errorLine(code), retry: { text, fromId, depth, mode, allowAuto, ...(brief ? { brief } : {}) } }]);
       setNote(`${first(byId[toId].name)} couldn't be reached (${code}) — nothing was lost, press Retry in their thread.`);
       return;
     }
 
     /* the chain stops on its own after MAX_CHAIN automatic hand-offs, or the moment auto-relay is switched off */
-    const willAuto = !!relay && autoRelayRef.current && allowAuto && depth < MAX_CHAIN;
+    /* v1.4 loop guard: every station this chain has reached, in order */
+    const path = [...(chainPath || []), toId];
+    const loopHit = !!relay && path.filter(id => id === relay!.to).length >= LOOP_VISITS;
+    /* v1.5 end-of-line stop: the last station's hand-offs wait for the operator */
+    const endOfLine = !!relay && toId === EMPLOYEES[EMPLOYEES.length - 1].id;
+    const willAuto = !!relay && autoRelayRef.current && allowAuto && depth < MAX_CHAIN && !loopHit && !endOfLine;
     const mid = uid("m");
     const source = mode === "multi" ? "broadcast" : (fromId ? "relay" : "chat");
     const relayObj = relay ? { ...relay, done: willAuto } : null;
@@ -205,11 +212,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (willAuto) {
         if (dataRef.current.activeProjectId === p) setActiveId(relay.to);
         await sleep(420);
-        await runTurn(p, relay.to, relay.brief, toId, depth + 1, "chat", true);
+        await runTurn(p, relay.to, relayPacket(relay.brief, replyText, byId[toId].name), toId, depth + 1, "chat", true, false, relay.brief, path);
+      } else if (autoRelayRef.current && allowAuto && endOfLine) {
+        setNote(`${first(byId[toId].name)} is the last station on the line, so the run stops here. Their open items are in their reply. Nothing was lost: press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread only if you want another lap.`);
+      } else if (autoRelayRef.current && allowAuto && loopHit) {
+        setNote(`Hand-offs paused: the work was going back to ${first(byId[relay.to].name)} for a third time in this chain (${[...path, relay.to].map(id => first(byId[id].name)).join(" → ")}). Nothing was lost. To move the line on, message the next station yourself, or press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread if you want that hand-off.`);
       } else if (autoRelayRef.current && allowAuto && depth >= MAX_CHAIN) {
         setNote(`Relay chain paused after ${MAX_CHAIN} hand-offs so it can't run away. Nothing was lost — press "Continue → ${first(byId[relay.to].name)}" in ${first(byId[toId].name)}'s thread to carry on.`);
       }
     }
+  }
+
+
+  /* Cali Valley Bots: feed a brief into station 1; auto-relay carries it down the line. */
+  async function startLine(text: string) {
+    const t = text.trim();
+    if (!t || lockedRef.current) return;
+    const p = dataRef.current.activeProjectId;
+    setMultiMode(false); setAutoRelay(true);
+    setActiveId(EMPLOYEES[0].id);
+    addRecord(p, { empId: "you", source: "operator", text: t, to: EMPLOYEES[0].id, via: "line" });
+    await runTurn(p, EMPLOYEES[0].id, `LINE START — take this brief through your station, then relay to station 2 so it moves down the development line.\n\n${t}`, null, 0, "chat", true, true);
   }
 
   async function send(text: string) {
@@ -239,7 +262,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const dropPrev = !!prev && prev.role === "user";
     setThread(p, empId, t => t.filter(x => x.mid !== mid && !(dropPrev && x.mid === prev.mid)));
     await sleep(200);
-    await runTurn(p, empId, text, fromId, depth || 0, mode || "chat", allowAuto !== false, true);
+    await runTurn(p, empId, text, fromId, depth || 0, mode || "chat", allowAuto !== false, true, m.retry.brief);
   }
 
   /* One tiny call to prove an individual worker's link is up. */
@@ -264,7 +287,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     markRelayDone(p, fromId, mid);
     updProj(p, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: fromId, to: relay.to, auto: false, manual: true, t: Date.now() }] }));
     setMultiMode(false); setActiveId(relay.to);
-    await runTurn(p, relay.to, relay.brief, fromId, 0, "chat", true);
+    await runTurn(p, relay.to, relayPacket(relay.brief, m.text, byId[fromId].name), fromId, 0, "chat", true, false, relay.brief);
   }
   async function continueRelayFromFeed(f: FeedItem) {
     if (!f.relay || f.relay.done || lockedRef.current) return;
@@ -274,7 +297,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     else updProj(p, pr => ({ ...pr, feed: pr.feed.map(x => x.id === f.id && x.relay ? { ...x, relay: { ...x.relay, done: true } } : x) }));
     updProj(p, pr => ({ ...pr, relayLog: [...pr.relayLog, { from: f.empId, to: relay.to, auto: false, manual: true, t: Date.now() }] }));
     setMultiMode(false); setActiveId(relay.to);
-    await runTurn(p, relay.to, relay.brief, f.empId, 0, "chat", true);
+    await runTurn(p, relay.to, relayPacket(relay.brief, f.text, byId[f.empId].name), f.empId, 0, "chat", true, false, relay.brief);
   }
 
   /* ── archive (never delete) ── */
@@ -490,7 +513,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ready: !!data, data: d, P, pid, settings, note, setNote, activeId, setActiveId, autoRelay, setAutoRelay,
     multiMode, multiTargets, toggleMulti, pickWorker, selectAllTargets,
     busy, warRunning, syncing, locked, unread, pendingHandoffs, exportDue, canSync,
-    send, retryTurn, testLink, continueRelayFromThread, continueRelayFromFeed, archiveThread, restoreThread,
+    send, startLine, retryTurn, testLink, continueRelayFromThread, continueRelayFromFeed, archiveThread, restoreThread,
     switchProject, saveProject, warParticipants, toggleParticipant, setWarPrompt, setWarChair, convene, retryTake,
     commitSignOff, commitCorrection, markRead, markAllRead, share, exportBackup, restoreFromFile, restoreFromText, syncNow, saveSettings,
   };
