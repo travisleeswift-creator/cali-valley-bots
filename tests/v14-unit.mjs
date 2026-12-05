@@ -169,7 +169,7 @@ console.log("rules");
 {
   const app = fs.readFileSync("src/App.jsx", "utf8");
   const imports = app.match(/^import .*$/gm);
-  ok(imports.length === 1 && imports[0] === 'import { useState, useEffect, useRef } from "react";', "App.jsx still imports only react");
+  ok(imports.length === 2 && imports[0] === 'import { useState, useEffect, useRef } from "react";' && /from "\.\/docText\.js";$/.test(imports[1]), "App.jsx imports only react and ./docText.js (v3.0: document upload)");
   ok(/hasClaudeStorage\(\)/.test(app) && /window\.storage/.test(app), "window.storage path still present");
   ok(M.AI_PROVIDERS.map(p => p.id).join() === "anthropic,openai,openrouter,groq,custom", "providers: anthropic, openai, openrouter, groq, custom");
 }

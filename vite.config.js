@@ -17,4 +17,5 @@ function serviceWorker() {
   };
 }
 
-export default defineConfig({ plugins: [react(), serviceWorker()] });
+// The 11 full CVs are bundled on purpose (they are the specialists' system prompts), so the main chunk is large.
+export default defineConfig({ plugins: [react(), serviceWorker()], build: { chunkSizeWarningLimit: 900 } });

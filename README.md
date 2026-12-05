@@ -91,3 +91,6 @@ KV_ID=<kv namespace id> node scripts/deploy-gen.mjs
 ```
 
 Upload `.deploy/worker.js` as a module Worker with the `SYNC` KV binding. Live preview: https://cali-valley-bots.travisleeswift.workers.dev
+
+## v3.0 — Art 1.5 standard
+The team works on one development line (Line view, `team/TEAM.md`). Each CV lives in `team/cvs/<id>.md` and is generated into the app with `python3 team/source/render_bots.py && node scripts/gen-team.mjs` (`npm run team` runs the second step). See CHANGELOG.md for what changed; rollback tag `v2.2-pre-art-standard`.

@@ -196,7 +196,7 @@ ok(fs.existsSync(path.join(dir, "tip-jar", "CALI-VALLEY-MANIFEST.md")), "extract
 
 console.log("limits");
 ok(M.MAX_ATTACH_BYTES === 20 * 1024 * 1024, "attached files up to 20 MB each");
-ok(M.APP_VERSION === "2.1", "version 2.1");
+ok(M.APP_VERSION === "3.0", "version 3.0 (was 2.1; bumped through v2.2 and v3.0)");
 
 fs.rmSync(tmp); fs.rmSync(zp); fs.rmSync(dir, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);
