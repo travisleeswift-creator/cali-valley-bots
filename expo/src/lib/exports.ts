@@ -4,14 +4,14 @@
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import {
-  APP_NAME, EMPLOYEES, SOURCE_LABEL, byId, currentText, day, first, ledgerDecision, ledgerNotes, slug, stamp, whoFirst, whoName,
+  APP_NAME, EMPLOYEES, GATES, SOURCE_LABEL, byId, currentText, day, first, ledgerDecision, ledgerNotes, slug, stamp, whoFirst, whoName,
   type Gates, type LedgerEntry, type Project, type Root,
 } from "./core";
 
 export type Doc = { name: string; content: string; mime: string };
 
 const esc = (t?: string) => (t || "").replace(/\|/g, "\\|").replace(/\n/g, " ");
-export const gateStr = (g?: Gates) => `${g && g.levi ? "Crypto ✓ (Levi)" : "Crypto —"} · ${g && g.jonas ? "QA ✓ (Jonas)" : "QA —"}`;
+export const gateStr = (g?: Gates) => GATES.map(x => g && g[x.key] ? `${x.label} ✓ (${first(byId[x.owner].name)})` : `${x.label} —`).join(" · ");
 
 /* one signed-off build: entry, gates, decision, correction history, the reply that settled it */
 export function buildMarkdown(P: Project, e: LedgerEntry): string {
@@ -110,12 +110,12 @@ export function recordsCSVDoc(P: Project): Doc | null {
   const recs = P.records.filter(r => r.empId !== "you" && r.source !== "operator" && SOURCE_LABEL[r.source]);
   if (!recs.length) return null;
   const q = (v: unknown) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-  const head = ["Summary", "Project", "Worker", "Source", "Handed to", "Input", "When", "Crypto gate (Levi)", "QA gate (Jonas)"];
+  const head = ["Summary", "Project", "Worker", "Source", "Handed to", "Input", "When", ...GATES.map(g => `${g.label} gate (${first(byId[g.owner].name)})`)];
   const rows = recs.map(r => {
     const txt = currentText(r);
     const isSign = r.source === "signoff";
     const summary = isSign ? (r.title || txt) : txt.replace(/\s+/g, " ").trim().slice(0, 90) + (txt.length > 90 ? "…" : "");
-    return [summary, P.name, whoFirst(r.empId), SOURCE_LABEL[r.source], r.to && byId[r.to] ? first(byId[r.to].name) : "", txt, new Date(r.ts).toISOString(), isSign && r.gates && r.gates.levi ? "Yes" : "No", isSign && r.gates && r.gates.jonas ? "Yes" : "No"].map(q).join(",");
+    return [summary, P.name, whoFirst(r.empId), SOURCE_LABEL[r.source], r.to && byId[r.to] ? first(byId[r.to].name) : "", txt, new Date(r.ts).toISOString(), ...GATES.map(g => isSign && r.gates && r.gates[g.key] ? "Yes" : "No")].map(q).join(",");
   });
   return { name: `${slug(P.name)}_worker_records_${day(Date.now())}.csv`, content: [head.map(q).join(","), ...rows].join("\r\n"), mime: "text/csv" };
 }

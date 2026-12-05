@@ -1,7 +1,7 @@
 /* Shared forms: sign off a reply, correct a record or a ledger entry. */
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import { byId } from "../lib/core";
+import { GATES, byId, noGates } from "../lib/core";
 import { useStore, type CorrectionDraft, type SignOffDraft } from "../lib/store";
 import { Btn, Field, Label, Press, Sheet } from "./kit";
 import { Icon } from "./brand";
@@ -32,7 +32,7 @@ export function EvidenceBox({ title, text }: { title: string; text: string }) {
 
 export function SignOffSheet({ target, onClose }: { target: SignOffTarget; onClose: () => void }) {
   const { P, commitSignOff } = useStore();
-  const blank = (): SignOffDraft => ({ empId: target ? target.empId : "", evidence: target ? target.text : "", mid: target ? target.mid : null, title: "", decision: "", gates: { levi: false, jonas: false }, notes: "" });
+  const blank = (): SignOffDraft => ({ empId: target ? target.empId : "", evidence: target ? target.text : "", mid: target ? target.mid : null, title: "", decision: "", gates: noGates(), notes: "" });
   const [d, setD] = useState<SignOffDraft>(blank);
   useEffect(() => { setD(blank()); /* a new target starts a clean form */ // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
@@ -46,8 +46,7 @@ export function SignOffSheet({ target, onClose }: { target: SignOffTarget; onClo
       <Field label="What was the work?" hint="required" accent={emp ? emp.accent : C.green} value={d.title} onChangeText={title => setD(x => ({ ...x, title }))} placeholder="e.g. Real-time session model agreed" autoCapitalize="sentences" autoCorrect />
       <Field label="The decision, in one line" accent={emp ? emp.accent : C.green} value={d.decision} onChangeText={decision => setD(x => ({ ...x, decision }))} placeholder="e.g. Postgres + SSE for v1, no WebSocket mesh" autoCapitalize="sentences" autoCorrect />
       <Label style={{ marginBottom: 7 }}>Gates passed</Label>
-      <GateCheck on={!!d.gates.levi} label="Crypto / security review — Levi" onPress={() => setD(x => ({ ...x, gates: { ...x.gates, levi: !x.gates.levi } }))} />
-      <GateCheck on={!!d.gates.jonas} label="QA — Jonas" onPress={() => setD(x => ({ ...x, gates: { ...x.gates, jonas: !x.gates.jonas } }))} />
+      {GATES.map(g => <GateCheck key={g.key} on={!!d.gates[g.key]} label={g.long} onPress={() => setD(x => ({ ...x, gates: { ...x.gates, [g.key]: !x.gates[g.key] } }))} />)}
       <Text style={{ fontFamily: F.body, fontSize: 11.5, lineHeight: 17, color: C.muted, marginBottom: 14 }}>Leave unticked if the gate genuinely doesn't apply or hasn't run — the ledger records the truth, not the intention.</Text>
       <Field label="Notes (optional)" accent={emp ? emp.accent : C.green} value={d.notes} onChangeText={notes => setD(x => ({ ...x, notes }))} multiline placeholder="Anything future-you needs to know" autoCapitalize="sentences" autoCorrect />
       <EvidenceBox title="Filed as evidence" text={(d.evidence || "").slice(0, 320) + ((d.evidence || "").length > 320 ? "…" : "")} />

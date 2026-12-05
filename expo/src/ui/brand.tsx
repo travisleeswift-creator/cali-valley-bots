@@ -49,7 +49,7 @@ export function Wordmark({ size = 36, sub = false }: { size?: number; sub?: bool
         <Text style={{ fontFamily: F.display, fontSize: size * 0.5, letterSpacing: -0.4, color: C.text }}>
           Cali Valley <Text style={{ color: C.gold }}>Bots</Text>
         </Text>
-        {sub && <Text style={{ fontFamily: F.mono, fontSize: 9.5, letterSpacing: 1.3, color: C.muted, marginTop: 3 }}>11 WORKERS · ANY APP</Text>}
+        {sub && <Text style={{ fontFamily: F.mono, fontSize: 9.5, letterSpacing: 1.3, color: C.muted, marginTop: 3 }}>11 SPECIALISTS · ONE LINE</Text>}
       </View>
     </View>
   );
@@ -63,22 +63,24 @@ export function monogram(name: string) {
 
 /* Worker avatar: deterministic monogram tile tinted with the worker's accent.
    The arc and the node position come from the id — identical to the web app. */
-export function Avatar({ emp, size = 40 }: { emp: Emp; size?: number }) {
+export function Avatar({ emp, size = 40, ring = false }: { emp: Emp; size?: number; ring?: boolean }) {
   const h = hashOf(emp.id);
   const rot = h % 360;
   const rad = ((rot - 90) * Math.PI) / 180;
   const nx = 24 + 20.5 * Math.cos(rad), ny = 24 + 20.5 * Math.sin(rad);
-  return (
+  const tile = (
     <Svg width={size} height={size} viewBox="0 0 48 48">
-      <Rect x="1" y="1" width="46" height="46" rx="15" fill="#0C1230" />
-      <Rect x="1" y="1" width="46" height="46" rx="15" fill={emp.accent} opacity={0.2} />
-      <Rect x="1.6" y="1.6" width="44.8" height="44.8" rx="14.4" fill="none" stroke={emp.accent} strokeOpacity={0.34} strokeWidth={1.2} />
-      <Circle cx="24" cy="24" r="20.5" fill="none" stroke={emp.accent} strokeWidth={1.5} strokeOpacity={0.62}
+      <Rect x="1" y="1" width="46" height="46" rx="15" fill="#08091E" />
+      <Rect x="1" y="1" width="46" height="46" rx="15" fill={emp.accent} opacity={0.16} />
+      <Rect x="1.6" y="1.6" width="44.8" height="44.8" rx="14.4" fill="none" stroke={emp.accent} strokeOpacity={0.7} strokeWidth={1.3} />
+      <Circle cx="24" cy="24" r="20.5" fill="none" stroke={emp.accent} strokeWidth={1.9} strokeOpacity={0.95}
         strokeDasharray={[30 + (h % 34), 200]} strokeLinecap="round" transform={`rotate(${rot - 90} 24 24)`} />
       <Circle cx={nx} cy={ny} r="2.3" fill={emp.accent} />
-      <SvgText x="24" y="30" textAnchor="middle" fontFamily={F.display} fontWeight="700" fontSize="17" letterSpacing={0.3} fill="#F3F0E8">{monogram(emp.name)}</SvgText>
+      <SvgText x="24" y="30" textAnchor="middle" fontFamily={F.display} fontWeight="700" fontSize="17" letterSpacing={0.3} fill="#F5F6FF">{monogram(emp.name)}</SvgText>
     </Svg>
   );
+  if (!ring) return tile;
+  return <View style={{ shadowColor: emp.accent, shadowOpacity: 0.9, shadowRadius: 10, shadowOffset: { width: 0, height: 0 }, elevation: 8 }}>{tile}</View>;
 }
 
 /* Nav glyphs — stroked, 24-grid, one visual family (same paths as the web app). */
@@ -95,6 +97,8 @@ export const ICONS = {
   close: "M6 6l12 12M18 6 6 18",
   plus: "M12 5v14M5 12h14",
   check: "M5 12.5l4.5 4.5L19 7.5",
+  line: "M4 6.5h3.2M10.4 6.5H20M4 12h9.6M16.8 12H20M4 17.5h1.6M8.8 17.5H20M8.8 4.9v3.2M15.2 10.4v3.2M7.2 15.9v3.2",
+  paperclip: "M21.4 11.1 12.2 20.3a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.1a2 2 0 0 1-2.8-2.8l8.5-8.5",
 } as const;
 export type IconName = keyof typeof ICONS;
 

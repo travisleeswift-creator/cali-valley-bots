@@ -12,7 +12,7 @@
 - **Team folder.** `team/TEAM.md` (handbook), `team/team.json`, `team/cvs/`, `team/avatars/` (SVG monograms), `team/line.json`, and `team/source/` (the data and `render_bots.py`). `npm run team` regenerates the web and phone CVs.
 - **Look.** The Art neon identity (aurora, glass panels, lit Line, neon avatars) with the Bots name and valley mark. Ledger gates are now a list (`GATES`), still keyed `levi` and `jonas`.
 - Version 3.0. Tests: `test:v30` (32 checks) added; the v1.4, v1.5 and v2.1 checks updated for the new imports, dependencies and version.
-- Phone app (`expo/`): carries the new full CVs. The line, relay and neon changes are not yet ported to the phone app.
+- **Phone app (`expo/`) 3.0.0:** the Line tab and Start the line, relay rules 1.3–1.5 (full hand-offs, loop guard, end-of-line stop), neon look and avatars, and text-file attach in the War Room and at station 1. Storage keys and Sync derivation are unchanged. PDF and Word attach stay on the website (the phone does not load those libraries).
 
 ## v2.2 — 27 Nov 2026
 

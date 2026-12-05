@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, View } from "react-native";
 import { EMPLOYEES, byId, first } from "../../lib/core";
 import { useStore } from "../../lib/store";
-import { Avatar } from "../../ui/brand";
-import { Btn, Card, Chip, Empty, Label, P, ScreenHead, Shimmer, Starter, st as kit } from "../../ui/kit";
+import { formatAttachedDocs, pickTextDocs, type AttachedDoc } from "../../lib/docs";
+import { Avatar, Icon } from "../../ui/brand";
+import { Btn, Card, Chip, Empty, Label, P, Press, ScreenHead, Shimmer, Starter, st as kit } from "../../ui/kit";
 import { C, F, alpha } from "../../ui/theme";
 
 export default function War() {
@@ -18,8 +19,9 @@ export default function War() {
   const hasTakes = Object.keys(takes).length > 0;
   /* the question is typed locally and filed with the room when it convenes */
   const [draft, setDraft] = useState(war.prompt || "");
+  const [docs, setDocs] = useState<AttachedDoc[]>([]);
   useEffect(() => { setDraft(war.prompt || ""); }, [proj.id, war.prompt]);
-  const canConvene = !locked && !!draft.trim() && warParticipants.size >= 2;
+  const canConvene = !locked && (!!draft.trim() || docs.some(d => d.text)) && warParticipants.size >= 2;
 
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
@@ -77,9 +79,22 @@ export default function War() {
           </Empty>
         )}
       </ScrollView>
+      {docs.length > 0 && (
+        <View style={{ paddingHorizontal: 14, paddingTop: 6, gap: 6 }}>
+          {docs.map((d, i) => (
+            <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Text style={{ flex: 1, fontFamily: F.body, fontSize: 12, color: d.error ? C.coral : C.muted }} numberOfLines={1}>{d.name}{d.error ? ` — ${d.error}` : ""}</Text>
+              <Press onPress={() => setDocs(ds => ds.filter((_, j) => j !== i))} label={`Remove ${d.name}`}><Icon name="close" size={14} color={C.muted} /></Press>
+            </View>
+          ))}
+        </View>
+      )}
       <View style={s.composer}>
-        <TextInput value={draft} onChangeText={setDraft} onBlur={() => { if (draft !== (war.prompt || "")) S.setWarPrompt(draft); }} editable={!warRunning} multiline placeholder="Ask the whole room one question…" placeholderTextColor={C.dim} selectionColor={C.gold} style={s.input} />
-        <Btn kind="gold" title={warRunning ? "Convening…" : "Convene"} onPress={() => S.convene(draft)} disabled={!canConvene} style={{ borderRadius: 14, paddingVertical: 12 }} />
+        <Press onPress={async () => { try { const more = await pickTextDocs(); if (more.length) setDocs(d => [...d, ...more]); } catch (_) {} }} label="Attach a text document" style={{ width: 42, height: 42, alignItems: "center", justifyContent: "center" }}>
+          <Icon name="paperclip" size={18} color={C.gold} />
+        </Press>
+        <TextInput value={draft} onChangeText={setDraft} onBlur={() => { if (draft !== (war.prompt || "")) S.setWarPrompt(draft); }} editable={!warRunning} multiline placeholder="Ask the whole room one question…  attach a text file" placeholderTextColor={C.dim} selectionColor={C.gold} style={s.input} />
+        <Btn kind="gold" title={warRunning ? "Convening…" : "Convene"} onPress={() => { const attach = formatAttachedDocs(docs); const q = (draft.trim() ? draft.trim() + attach : attach.replace(/^\n+/, "")); setDocs([]); S.convene(q); }} disabled={!canConvene} style={{ borderRadius: 14, paddingVertical: 12 }} />
       </View>
     </KeyboardAvoidingView>
   );

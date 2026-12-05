@@ -5,7 +5,8 @@ import Animated, { FadeInDown, ReduceMotion } from "react-native-reanimated";
 import { useRouter } from "expo-router";
 import { EMPLOYEES, MAX_CHAIN, byId, first, starters, type Emp, type Msg } from "../../lib/core";
 import { useStore } from "../../lib/store";
-import { Avatar } from "../../ui/brand";
+import { formatAttachedDocs, pickTextDocs, type AttachedDoc } from "../../lib/docs";
+import { Avatar, Icon } from "../../ui/brand";
 import { Btn, Chip, Empty, Label, P, Press, Shimmer, Starter, st as kit } from "../../ui/kit";
 import { SignOffSheet, type SignOffTarget } from "../../ui/sheets";
 import { C, F, alpha } from "../../ui/theme";
@@ -28,7 +29,7 @@ function Bubble({ m, emp, locked, onRetry, onContinue, onSignOff }: { m: Msg; em
     const bc = m.kind === "broadcast-in";
     return (
       <View style={[s.relayIn, bc && { borderColor: alpha(C.gold, 0.4), backgroundColor: alpha(C.gold, 0.07) }]}>
-        <Text style={{ fontFamily: F.mono, fontSize: 11, lineHeight: 16, color: bc ? C.gold : C.teal, textAlign: "center" }}>{m.text}</Text>
+        <Text style={{ fontFamily: F.mono, fontSize: 11, lineHeight: 16, color: bc ? C.gold : C.teal, textAlign: "center" }}>{m.displayText || m.text}</Text>
       </View>
     );
   }
@@ -69,17 +70,22 @@ export default function Team() {
   const active = byId[activeId];
   const thread = proj.threads[activeId] || [];
   const [input, setInput] = useState("");
+  const [docs, setDocs] = useState<AttachedDoc[]>([]);
+  const firstStation = !multiMode && activeId === EMPLOYEES[0].id;
   const [signOff, setSignOff] = useState<SignOffTarget>(null);
   const scroll = useRef<ScrollViewInstance>(null);
-  const canSend = !locked && !!input.trim() && (!multiMode || multiTargets.size >= 2);
+  const canSend = !locked && (!!input.trim() || (firstStation && docs.some(d => d.text))) && (!multiMode || multiTargets.size >= 2);
   const unreadOf = (id: string) => proj.feed.some(f => f.empId === id && !f.read);
   const archived = (proj.archive[activeId] || []).length > 0;
 
   const onSend = async () => {
     if (!canSend) return;
-    const t = input; setInput("");
+    const t = input.trim();
+    const attach = firstStation ? formatAttachedDocs(docs) : "";
+    if (!t && !attach) return;
+    setInput(""); setDocs([]);
     if (multiMode) router.navigate("/inbox");
-    await S.send(t);
+    await S.send(t ? t + attach : attach.replace(/^\n+/, ""));
   };
 
   return (
@@ -92,14 +98,14 @@ export default function Team() {
               <Text style={s.name}>Multi-send</Text>
               <Text style={s.role} numberOfLines={1}>{multiTargets.size === 0 ? "nobody selected yet" : EMPLOYEES.filter(e => multiTargets.has(e.id)).map(e => first(e.name)).join(" · ")}</Text>
             </View>
-            <Btn small title="All 11" onPress={S.selectAllTargets} />
+            <Btn small title={`All ${EMPLOYEES.length}`} onPress={S.selectAllTargets} />
           </>
         ) : (
           <>
             <Avatar emp={active} size={42} />
             <View style={{ flex: 1 }}>
               <Text style={s.name} numberOfLines={1}>{active.name}</Text>
-              <Text style={s.role} numberOfLines={1}>{active.title}</Text>
+              <Text style={s.role} numberOfLines={1}>Station {active.station} · {active.stage}</Text>
             </View>
             <Btn small title="Test" onPress={() => S.testLink(activeId)} disabled={locked} />
             {archived && <Btn small title="Restore" onPress={() => S.restoreThread(activeId)} />}
@@ -153,9 +159,24 @@ export default function Team() {
         {busy.size > 0 && !busy.has(activeId) && <Text style={s.elsewhere}>{[...busy].map(b => first(byId[b].name)).join(", ")} responding…</Text>}
       </ScrollView>
 
+      {firstStation && (
+        <View style={{ paddingHorizontal: 14, paddingTop: 6, gap: 6 }}>
+          {docs.map((d, i) => (
+            <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Text style={{ flex: 1, fontFamily: F.body, fontSize: 12, color: d.error ? C.coral : C.muted }} numberOfLines={1}>{d.name}{d.error ? ` — ${d.error}` : ""}</Text>
+              <Press onPress={() => setDocs(ds => ds.filter((_, j) => j !== i))} label={`Remove ${d.name}`}><Icon name="close" size={14} color={C.muted} /></Press>
+            </View>
+          ))}
+        </View>
+      )}
       <View style={s.composer}>
+        {firstStation && (
+          <Press onPress={async () => { try { const more = await pickTextDocs(); if (more.length) setDocs(d => [...d, ...more]); } catch (_) {} }} label="Attach a text document" style={{ width: 42, height: 42, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="paperclip" size={18} color={C.gold} />
+          </Press>
+        )}
         <TextInput value={input} onChangeText={setInput} multiline placeholderTextColor={C.dim} selectionColor={C.gold}
-          placeholder={multiMode ? `Message ${multiTargets.size} teammates at once…` : `Message ${first(active.name)}…`}
+          placeholder={multiMode ? `Message ${multiTargets.size} teammates at once…` : firstStation ? `Message ${first(active.name)}…  attach a text file` : `Message ${first(active.name)}…`}
           style={s.input} />
         <Btn kind="gold" title={multiMode ? `Send to ${multiTargets.size}` : "Send"} onPress={onSend} disabled={!canSend} style={{ borderRadius: 14, paddingVertical: 12 }} />
       </View>

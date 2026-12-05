@@ -125,9 +125,9 @@ export default function Landing() {
           Eleven senior specialists who hand work to each other on their own and file every decision as a record you keep.
         </Animated.Text>
         <Animated.View entering={rise(3)} style={{ marginTop: 24 }}>
-          <Press onPress={() => router.replace("/team")} disabled={!ready} label="Enter the studio" style={st.cta}>
+          <Press onPress={() => router.replace("/team")} disabled={!ready} label="Enter the console" style={st.cta}>
             <LinearGradient colors={["#FFE7AE", C.gold, "#EE9A4B"]} locations={[0, 0.55, 1]} style={st.ctaFill}>
-              <Text style={st.ctaText}>Enter the studio</Text>
+              <Text style={st.ctaText}>Enter the console</Text>
               <Icon name="arrow" color={C.onGold} size={19} weight={2.2} />
             </LinearGradient>
           </Press>
