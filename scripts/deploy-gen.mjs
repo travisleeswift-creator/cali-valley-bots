@@ -9,7 +9,7 @@ import path from "node:path";
 
 const DIST = path.resolve("dist");
 const OUT = path.resolve(".deploy");
-const WORKER_NAME = "cali-valley-art";
+const WORKER_NAME = "cali-valley-bots-v3";   // its own Worker, so the live v2 site is never replaced
 const COMPAT_DATE = "2026-10-01";
 const KV_ID = process.env.KV_ID || "";
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };

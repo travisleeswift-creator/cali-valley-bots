@@ -1,5 +1,5 @@
 /* ── storage: AsyncStorage under the SAME key as the web app ──
-   The web app keeps everything in one string under cali_valley_art_v1, and so
+   The web app keeps everything in one string under cali_valley_bots_v3, and so
    does this. One addition for safety: Android can refuse to read back a single
    very large row, so a record over ~900 KB is split across numbered part-keys
    and the main key holds a small pointer to them. Loading puts it back together

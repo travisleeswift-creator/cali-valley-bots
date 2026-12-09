@@ -1,4 +1,33 @@
-# Cali Valley Art
+# Cali Valley Bots
+
+## 3.0 — 9 Dec 2026 · Built like Cali Valley Art v1.5
+Travis's request: build Cali Valley Bots "the same as cali vali art v1.5 is built".
+- **New engine.** Bots now runs on the Cali Valley Art v1.5 console. This brings the neon development Line view, Start the line, the full-reply hand-offs, the text-and-code line rule, the loop guard, the end-of-line stop, the size guard, and document upload in the War Room and station 1. It also keeps the Design & Brand round, Build it, zip, GitHub, Records, the Ledger, backups and Sync.
+- **Same team, same CVs.** The 11 Bots specialists. Their names, titles, pods, what they own, dossiers and full CVs are copied word for word from v2.2.
+- **Station details written for v3.0 from each CV.** The Art engine's line needs a motto, responsibilities, quality standards, definition of done, escalation and hand-offs for each agent (`team/team.json`).
+- **The app development line** (ASSUMPTION, for Travis to confirm):
+  - Elena (brief, G0) → Amara (design, G1) → Marcus (architecture, G1).
+  - Levi (security) → Kai (backend) → Diego (PWA and offline, G2).
+  - Alexander (web) → Sophia (mobile) → Isabella (media and data correctness, G3).
+  - Nicole (deploy and cost, G4) → Jonas (QA and release, G5).
+  - Four phases: Define, Build the core, Build the experience, Launch & ship.
+- **Named roles:**
+  - Build it: Marcus plans the files.
+  - Design & Brand round: Amara leads with Alexander, Sophia, Diego and Isabella; Marcus chairs.
+  - War Room chair: Marcus, Elena or Jonas.
+  - Ledger gates: Design Lock (Amara), Security (Levi) and QA (Jonas).
+- **Own data.**
+  - New storage keys (`cali_valley_bots_v3`, `cali_valley_bots_v3_settings`) and sync salts.
+  - The v2 record is never read, written or changed.
+  - A v2 backup file restores into v3, and its Security and QA gate ticks are kept.
+- **Phone app** updated to match: Expo app `Cali Valley Bots`, slug `cali-valley-bots-v3`, version 3.0.0.
+- **Deploy:** its own Worker name (`cali-valley-bots-v3`), so the live v2 site is never replaced.
+- Version shown in the app: 3.0.
+
+---
+
+# Engine history (Cali Valley Art 1.0–1.5)
+The engine v3.0 runs on, as recorded in the Cali Valley Art changelog. The names in it are Art's team.
 
 ## 1.5 — 1 Dec 2026 · End-of-line stop and full carried lists
 Travis's request ("Yes, add both") after the line reached Mateo (station 14) and started a second lap on its own, and after Dmitri's 14-item list was passed along as "unchanged" and never arrived.

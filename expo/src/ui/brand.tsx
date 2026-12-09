@@ -3,7 +3,7 @@
 import { useId } from "react";
 import { Text, View } from "react-native";
 import Svg, { Circle, ClipPath, Defs, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
-import type { Emp } from "../lib/core";
+import { EMPLOYEES, type Emp } from "../lib/core";
 import { C, F } from "./theme";
 
 /* Icon mark: a valley cut by a low sun, with a circuit trace running the ridge
@@ -47,9 +47,9 @@ export function Wordmark({ size = 36, sub = false }: { size?: number; sub?: bool
       <Mark size={size} />
       <View>
         <Text style={{ fontFamily: F.display, fontSize: size * 0.5, letterSpacing: -0.4, color: C.text }}>
-          Cali Valley <Text style={{ color: C.gold }}>Art</Text>
+          Cali Valley <Text style={{ color: C.gold }}>Bots</Text>
         </Text>
-        {sub && <Text style={{ fontFamily: F.mono, fontSize: 9.5, letterSpacing: 1.3, color: C.muted, marginTop: 3 }}>14 SPECIALISTS · ONE LINE</Text>}
+        {sub && <Text style={{ fontFamily: F.mono, fontSize: 9.5, letterSpacing: 1.3, color: C.muted, marginTop: 3 }}>{EMPLOYEES.length} SPECIALISTS · ONE LINE</Text>}
       </View>
     </View>
   );

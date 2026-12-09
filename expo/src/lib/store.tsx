@@ -64,7 +64,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const [note, setNote] = useState("");
-  const [activeId, setActiveId] = useState("isolde");
+  const [activeId, setActiveId] = useState(EMPLOYEES[0].id);
   const [autoRelay, setAutoRelay] = useState(true);
   const autoRelayRef = useRef(autoRelay); autoRelayRef.current = autoRelay;
   const [multiMode, setMultiMode] = useState(false);
@@ -343,7 +343,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const parts = EMPLOYEES.filter(e => warParticipants.has(e.id));
     const q = (prompt != null ? prompt : P.war.prompt || "").trim();
     if (lockedRef.current || !q || parts.length < 2) return;
-    const p = pid, proj = P, chairId = P.war.chair || "isolde";
+    const p = pid, proj = P, chairId = P.war.chair || "marcus";
     setWarRunning(true);
     setWar(p, w => ({ ...w, prompt: q, synth: null, takes: Object.fromEntries(parts.map(x => [x.id, { status: "pending" as const, text: "" }])) }));
     addRecord(p, { empId: "you", source: "operator", text: q, to: parts.map(x => x.id).join(","), via: "war" });
@@ -438,7 +438,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       let res = { merged: 0, added: 0 };
       commit(x => { const r = mergeRoot(x, inc); res = r; return r.root; });
       setNote(`Restored from ${name}: ${res.merged} project(s) merged, ${res.added} added. Nothing on this phone was removed.`);
-    } catch (_) { setNote(`Couldn't read ${name} — it isn't a Cali Valley Art backup. Nothing was changed.`); }
+    } catch (_) { setNote(`Couldn't read ${name} — it isn't a Cali Valley Bots backup. Nothing was changed.`); }
   }
   async function restoreFromFile() {
     try {

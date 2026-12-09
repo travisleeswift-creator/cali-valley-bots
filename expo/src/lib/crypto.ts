@@ -3,9 +3,9 @@
    audited pure-JS primitives (@noble/hashes, @noble/ciphers) to produce the
    exact same bytes:
 
-   · master = PBKDF2-HMAC-SHA256(code, "cali-valley-art-sync-v1", 150 000) → 32 bytes
-   · id     = hex( HKDF-SHA256(master, salt "cva-sync-v1", info "cva:storage-id") )
-   · key    =      HKDF-SHA256(master, salt "cva-sync-v1", info "cva:record-encryption")
+   · master = PBKDF2-HMAC-SHA256(code, "cali-valley-bots-v3-sync", 150 000) → 32 bytes
+   · id     = hex( HKDF-SHA256(master, salt "cvb3-sync", info "cvb3:storage-id") )
+   · key    =      HKDF-SHA256(master, salt "cvb3-sync", info "cvb3:record-encryption")
    · blob   = { v:1, iv: base64(12 random bytes), ct: base64(AES-256-GCM ciphertext ‖ tag) }
 
    The storage id and the encryption key are independent HKDF outputs, so the
@@ -31,10 +31,10 @@ const cache = new Map<string, SyncKeys>();
 export async function syncKeys(code: string): Promise<SyncKeys> {
   const hit = cache.get(code);
   if (hit) return hit;
-  const master = await pbkdf2Async(sha256, enc(code), enc("cali-valley-art-sync-v1"), { c: 150000, dkLen: 32, asyncTick: 24 });
-  const salt = enc("cva-sync-v1");
-  const id = hex(hkdf(sha256, master, salt, enc("cva:storage-id"), 32));
-  const key = hkdf(sha256, master, salt, enc("cva:record-encryption"), 32);
+  const master = await pbkdf2Async(sha256, enc(code), enc("cali-valley-bots-v3-sync"), { c: 150000, dkLen: 32, asyncTick: 24 });
+  const salt = enc("cvb3-sync");
+  const id = hex(hkdf(sha256, master, salt, enc("cvb3:storage-id"), 32));
+  const key = hkdf(sha256, master, salt, enc("cvb3:record-encryption"), 32);
   const legacyId = hex(sha256(enc("cvb-sync-id:" + code)));
   const out = { id, key, legacyId, legacyKey: master };
   cache.set(code, out);

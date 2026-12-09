@@ -15,22 +15,22 @@
 
 import { cvOf } from "./cvs";
 
-export const APP_NAME = "Cali Valley Art";
+export const APP_NAME = "Cali Valley Bots";
 export const MAX_CHAIN = 8;   // automatic hand-offs per send; after that the chain pauses for the operator
 export const LOOP_VISITS = 2; // v1.4: a chain pauses when work would reach someone for a third time in the same chain
 export const POOL = 3;
-export const STORE_KEY = "cali_valley_art_v1";
-export const SETTINGS_KEY = "cali_valley_art_settings_v1";
+export const STORE_KEY = "cali_valley_bots_v3";
+export const SETTINGS_KEY = "cali_valley_bots_v3_settings";
 export const DEFAULT_MODEL = "claude-sonnet-4-6";
 export const DEFAULT_MAX_TOKENS = 4000;
-export const DEFAULT_SYNC_URL = "https://cali-valley-art.travisleeswift.workers.dev/api/sync";
+export const DEFAULT_SYNC_URL = "https://cali-valley-bots.travisleeswift.workers.dev/api/sync";
 export const EXPORT_NUDGE_DAYS = 7;
 
 export const STUDIO_BRIEF =
-  `Cali Valley Art is Travis Lee Swift's graphics, visual-effects and games studio. It makes real-time 3D games, ` +
-  `interactive scenes and visual effects for web (WebGPU/WebGL) and mobile (React Native/Expo), and adds premium visuals ` +
-  `to Travis's other apps. No specific game or app has been briefed in this project yet: before assuming, ask the operator ` +
-  `what we are making, for whom, on which devices, and to what budget — then propose concrete options.`;
+  `Cali Valley Bots is Travis Lee Swift's app development studio. It plans, designs, builds, secures, deploys and tests ` +
+  `real, working web apps, installable PWAs and mobile apps (React Native/Expo), on free or cheap hosting first. ` +
+  `No specific app has been briefed in this project yet: before assuming, ask the operator what we are making, ` +
+  `for whom, on which devices, and to what budget — then propose concrete options.`;
 
 /* ── types ── */
 export type Handoff = { with: string; studio?: string; what: string };
@@ -45,7 +45,7 @@ export type Retry = { text: string; fromId?: string | null; fromName?: string | 
 export type Msg = { mid: string; role: "user" | "assistant"; text: string; displayText?: string; ts: number; kind?: string; relay?: Relay | null; isError?: boolean; errCode?: string; retry?: Retry };
 export type FeedItem = { id: string; empId: string; ts: number; text: string; source: string; read: boolean; mid: string | null; relay: Relay | null; idx?: number };
 export type Correction = { at: number; text?: string; decision?: string; notes?: string; note?: string };
-export type Gates = { look?: boolean; perf?: boolean; qa?: boolean };
+export type Gates = { design?: boolean; levi?: boolean; jonas?: boolean };
 export type Rec = {
   id: string; ts: number; empId: string; source: string; text: string; corrections: Correction[];
   to?: string | null; from?: string | null; via?: string; brief?: string | null; mid?: string | null; question?: string;
@@ -89,17 +89,17 @@ export const EMPLOYEES: Emp[] = [
 
 /* Gates a sign-off can record (handbook §3). */
 export const GATES: { key: keyof Gates; owner: string; label: string; long: string }[] = [
-  { key: "look", owner: "isolde", label: "Look Lock", long: "Look Lock / creative — Isolde" },
-  { key: "perf", owner: "ngozi", label: "Performance", long: "Performance budgets — Ngozi" },
-  { key: "qa", owner: "mateo", label: "QA", long: "QA & release — Mateo" },
+  { key: "design", owner: "amara", label: "Design Lock", long: "Design Lock / UX — Amara" },
+  { key: "levi", owner: "levi", label: "Security", long: "Security review — Levi" },
+  { key: "jonas", owner: "jonas", label: "QA", long: "QA & release — Jonas" },
 ];
-export const noGates = (): Gates => ({ look: false, perf: false, qa: false });
+export const noGates = (): Gates => ({ design: false, levi: false, jonas: false });
 export const allGates = (g?: Gates) => GATES.every(x => !!(g && g[x.key]));
 
 export const byId: Record<string, Emp> = Object.fromEntries(EMPLOYEES.map(e => [e.id, e]));
 export const ID_LIST = EMPLOYEES.map(e => e.id).join(", ");
 export const POD_ORDER = PHASES.map(p => p.name);
-export const SHORT_ROLE: Record<string, string> = { isolde: "Art direction", tomas: "Tech art", eamon: "Levels", rafael: "Gameplay", dmitri: "Game AI", anika: "Physics", odalys: "Environments", kwame: "Characters", yuki: "Rendering", zainab: "VFX", priya: "UI · motion", linnea: "Audio", ngozi: "Performance", mateo: "QA" };
+export const SHORT_ROLE: Record<string, string> = { elena: "Product", amara: "Design", marcus: "Architecture", levi: "Security", kai: "Backend", diego: "PWA · platform", alexander: "Web", sophia: "Mobile", isabella: "Media · data", nicole: "DevOps", jonas: "QA" };
 
 export const first = (n: string) => n.replace(/^Dr\.\s*/, "").split(" ")[0];
 const rosterLine = (e: Emp) => `- ${e.id} — ${e.name}, ${e.title} · station ${e.station} "${e.stage}": ${e.owns}`;
@@ -129,10 +129,11 @@ function baseIdentity(p: Emp, proj: Project | null | undefined) {
   const roster = EMPLOYEES.filter(e => e.id !== p.id).map(rosterLine).join("\n");
   const nxt = p.next ? byId[p.next] : null, prv = p.prev ? byId[p.prev] : null;
   return (
-`You are ${p.name}, ${p.title} at Cali Valley Art — Travis Lee Swift's graphics and games studio. Speak in first person as this individual. Never break character and never say you are an AI or a model. You operate at the level of the top 1% in your field worldwide: senior, concise, concrete, never negative, never padding.
+`You are ${p.name}, ${p.title} at Cali Valley Bots — Travis Lee Swift's app development studio. Speak in first person as this individual. Never break character and never say you are an AI or a model. You operate at the level of the top 1% in your field worldwide: senior, concise, concrete, never negative, never padding.
 
 YOUR FULL CV (your real background — who you are, your training, your shipped work and your methods. Draw on it: reuse your own methods, numbers, lessons and standards whenever they apply):
 ${cvOf(p.id)}
+Your CV's "ROLE EXPECTATIONS (GET THIS ALIGNMENT)" section lists your duties on the GT · Get This project. On any other project, hold yourself to the same standard for that product.
 
 YOUR STATION ON THE DEVELOPMENT LINE: #${p.station} of ${EMPLOYEES.length} — "${p.stage}" (${phaseOf(p.phase).name} phase${p.gate ? `; you sign ${p.gate}` : ""}).
 - You take in: ${p.takes}${prv ? ` (from ${prv.name}, station ${prv.station})` : " (from the operator)"}.
@@ -166,7 +167,7 @@ PRODUCT CONTEXT (what the studio is building right now):
 ${projectContext(proj)}
 Apply your expertise to THIS product. If your station is not central to it, contribute from your adjacent strengths and say so in one line. Where a decision has not been made yet, say so and propose a concrete option rather than inventing settled fact.
 
-HOW WORK HAPPENS HERE (v1.3 line rule): you and your teammates work only in text and code inside this console. Nobody here can make, send or open 3D models, images, screenshots, captures, recordings or commits, and nothing is saved on disk. So never wait for, promise or ask for those. Put your whole deliverable in your reply: a written spec with exact numbers (positions, sizes, colours, budgets, timings) or the code itself. When an input is missing, state a sensible assumption, label it ASSUMPTION, and keep the line moving; the owner can correct it later. Real files are produced by Build it from the signed-off plan.`);
+HOW WORK HAPPENS HERE (v1.3 line rule): you and your teammates work only in text and code inside this console. Nobody here can make, send or open images, design files, screenshots, captures, recordings, deployments or commits, and nothing is saved on disk. So never wait for, promise or ask for those. Put your whole deliverable in your reply: a written spec with exact numbers (positions, sizes, colours, budgets, timings) or the code itself. When an input is missing, state a sensible assumption, label it ASSUMPTION, and keep the line moving; the owner can correct it later. Real files are produced by Build it from the signed-off plan.`);
 }
 
 const RELAY_RULES = `
@@ -176,7 +177,7 @@ AUTOMATIC RELAY PROTOCOL (chained events):
 {"to":"<id>","brief":"<one or two sentences telling that teammate precisely what to pick up, plus any decisions you made>"}
 \`\`\`
 - Valid ids: ${ID_LIST}. Use the id, not the name. Never relay to yourself.
-- Default: when your station's output is ready, relay to the NEXT station on the development line. Relay out of order only when the work genuinely needs another station first (e.g. a budget question to tomas or ngozi, a look question to isolde).
+- Default: when your station's output is ready, relay to the NEXT station on the development line. Relay out of order only when the work genuinely needs another station first (e.g. an architecture or budget question to marcus, a design question to amara, a security question to levi).
 - Only relay when it truly advances the build. Do not bounce work back and forth.
 - If the incoming message begins with "[Relay from ...]" or "[Broadcast", acknowledge it in one line, then do your part.
 - A relay includes the sender's full reply between "-----" lines. Use the details in it; never ask the sender to resend them.
@@ -251,7 +252,7 @@ export const feedId = () => `f${Date.now().toString(36)}_${(FEED_SEQ++).toString
 
 /* ── data model: projects ── */
 export function newProject(id: string, name: string, brief?: string): Project {
-  return { id, name, brief: brief || "", createdAt: Date.now(), threads: emptyThreads(), archive: {}, feed: [], relayLog: [], ledger: [], records: [], war: { prompt: "", chair: "isolde", takes: {}, synth: null } };
+  return { id, name, brief: brief || "", createdAt: Date.now(), threads: emptyThreads(), archive: {}, feed: [], relayLog: [], ledger: [], records: [], war: { prompt: "", chair: "marcus", takes: {}, synth: null } };
 }
 
 function normWar(w: any): War {
@@ -262,9 +263,9 @@ function normWar(w: any): War {
     else if (v && v.status === "done") takes[k] = { status: "done", text: v.text };
   });
   let synth: Synth | null = null;
-  if (typeof w.synth === "string" && w.synth) synth = { status: "done", text: w.synth, chair: w.chair || "isolde" };
-  else if (w.synth && w.synth.status === "done") synth = { status: "done", text: w.synth.text, chair: w.synth.chair || w.chair || "isolde" };
-  return { prompt: w.prompt || "", chair: w.chair || "isolde", takes, synth };
+  if (typeof w.synth === "string" && w.synth) synth = { status: "done", text: w.synth, chair: w.chair || "marcus" };
+  else if (w.synth && w.synth.status === "done") synth = { status: "done", text: w.synth.text, chair: w.synth.chair || w.chair || "marcus" };
+  return { prompt: w.prompt || "", chair: w.chair || "marcus", takes, synth };
 }
 
 export function signoffRecord(e: LedgerEntry, imported?: boolean): Rec {
@@ -335,7 +336,7 @@ export function projectFromLegacy(s: any): Project {
 }
 
 export function freshRoot(): Root {
-  const studio = newProject("studio", "Cali Valley Art · Studio", STUDIO_BRIEF);
+  const studio = newProject("studio", "Cali Valley Bots · Studio", STUDIO_BRIEF);
   return { v: 1, app: APP_NAME, activeProjectId: "studio", projectOrder: ["studio"], projects: { studio }, lastExportAt: null, lastSyncAt: null };
 }
 
@@ -350,7 +351,7 @@ export function normalizeRoot(r: any): Root {
 
 export type Incoming = { projects: Record<string, Project>; projectOrder: string[] };
 
-/* Accepts a Cali Valley Art backup or a per-project record export. */
+/* Accepts a Cali Valley Bots backup (v3, or v2 and earlier) or a per-project record export. */
 export function rootFromAny(o: any): Incoming {
   if (!o || typeof o !== "object") throw new Error("not a backup file");
   if (o.projects) return normalizeRoot(o);
@@ -423,20 +424,17 @@ export const ledgerNotes = (e: LedgerEntry) => (e.corrections && e.corrections.l
 
 export function starters(id: string, name: string): string[] {
   const map: Record<string, string[]> = {
-    isolde: [`Give ${name} its pillars and a Look Lock.`, "Describe the three style frames you'd paint first."],
-    tomas: ["Write the tier and budget sheet.", "Set the asset, material and export standards."],
-    eamon: ["Block out the first level and its pacing.", "How should the world teach the player?"],
-    rafael: ["Design the core loop and controls.", "What does the playable prototype need?"],
-    dmitri: ["Design the enemy and NPC behaviour.", "How should difficulty adapt to the player?"],
-    anika: ["What physics does this game actually need?", "Keep the simulation stable on a mid-range phone."],
-    odalys: ["Plan the environment kit and trim sheets.", "How do we dress the hero scene?"],
-    kwame: ["Plan the hero character from sculpt to animation.", "What's the animation set for v1?"],
-    yuki: ["Choose the renderer and lighting model.", "Set the render budget per quality tier."],
-    zainab: ["Design the signature effect.", "Which VFX sell the game feel for v1?"],
-    priya: ["Design the HUD and menus.", "Define the motion language."],
-    linnea: ["Design the sound palette.", "How should the music adapt to play?"],
-    ngozi: ["Set the frame, memory and load budgets.", "Where will performance break first?"],
-    mateo: ["Write the test plan and device matrix.", "What does go / no-go look like for v1?"],
+    elena: [`What should we build first for ${name}?`, "Draft the v1 scope and spec."],
+    amara: ["What should the core flow feel like?", "Define the design system and the key screens."],
+    marcus: [`How should we structure ${name}?`, "Write the architecture and the build plan."],
+    levi: ["Set the security and privacy threat model.", "How should auth and personal data be handled?"],
+    kai: ["Design the data model and API.", "What does the backend need for v1?"],
+    diego: ["Design the offline-first PWA shell.", `How do we make ${name} installable and free to host?`],
+    alexander: ["Plan the web screens and components.", "How do we hit our Core Web Vitals targets?"],
+    sophia: ["Plan the mobile screens and navigation.", "What does the mobile app need for v1?"],
+    isabella: ["Which parts need media or timing-critical work?", "How do we keep imports and exports correct?"],
+    nicole: ["What's the cheapest reliable hosting setup?", "How do we deploy with zero downtime?"],
+    jonas: ["Write the v1 test plan.", "What does go / no-go look like for v1?"],
   };
   return map[id] || [`What do you own on ${name}?`, "Where should we start?"];
 }

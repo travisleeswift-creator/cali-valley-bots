@@ -65,7 +65,7 @@ export default function SettingsScreen() {
         </Section>
 
         <Section title="Backup & restore">
-          <Para>Export saves every project to one file through the share sheet. Restore loads a Cali Valley Art backup or a project record JSON and merges it in — nothing on this phone is removed.</Para>
+          <Para>Export saves every project to one file through the share sheet. Restore loads a Cali Valley Bots backup (v3, or v2 and earlier) or a project record JSON and merges it in — nothing on this phone is removed.</Para>
           {exportDue && (
             <View style={{ borderWidth: 1, borderColor: alpha(C.gold, 0.34), backgroundColor: alpha(C.gold, 0.08), borderRadius: 11, padding: 10, marginBottom: 12 }}>
               <Text style={{ fontFamily: F.body, fontSize: 12.5, lineHeight: 18, color: C.gold2 }}>{data.lastExportAt ? `Last backup ${day(data.lastExportAt)}.` : "No backup yet."} Export one so your records survive a lost or reset phone.</Text>

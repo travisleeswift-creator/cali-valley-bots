@@ -1,19 +1,19 @@
 {
   "expo": {
-    "name": "Cali Valley Art",
-    "slug": "cali-valley-art",
-    "scheme": "calivalleyart",
-    "version": "1.5.0",
+    "name": "Cali Valley Bots",
+    "slug": "cali-valley-bots-v3",
+    "scheme": "calivalleybots3",
+    "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#05060F",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "dev.calivalley.art"
+      "bundleIdentifier": "dev.calivalley.bots3"
     },
     "android": {
-      "package": "dev.calivalley.art",
+      "package": "dev.calivalley.bots3",
       "adaptiveIcon": {
         "backgroundColor": "#05060F",
         "foregroundImage": "./assets/android-icon-foreground.png",

@@ -1,6 +1,6 @@
-# Cali Valley Art — phone app (Expo)
+# Cali Valley Bots v3.0 — phone app (Expo)
 
-> Separate from Cali Valley Art. Same engine, new 14-agent graphics & games team; every agent carries their full CV (`src/lib/cvs.ts`, generated from `../team/cvs` by `npm run team` in the repo root).
+> Cali Valley Bots on the Cali Valley Art v1.5 engine, with the 11-agent Bots app team; every agent carries their full CV (`src/lib/cvs.ts`, generated from `../team/cvs` by `npm run team` in the repo root).
 
 The same 11-worker team console as the web app, built natively with Expo Router, TypeScript, `react-native-svg` and Reanimated.
 
@@ -25,7 +25,7 @@ This project targets **Expo SDK 58**. Expo Go from the app stores only opens pro
 
 | | |
 |---|---|
-| Storage key | `cali_valley_art_v1` in AsyncStorage (same JSON as the web app) |
+| Storage key | `cali_valley_bots_v3` in AsyncStorage (same JSON as the web app) |
 | Team, prompts, relay rules | identical — `src/lib/core.ts` mirrors the data layer of `src/App.jsx` |
 | Sync | same `/api/sync/<id>` endpoint, same encryption, same merge |
 | Backups and exports | same files — a backup made on either restores on the other |
@@ -37,8 +37,8 @@ Rules carried over unchanged: nothing is ever deleted; threads archive; records 
 - **"Download" is the share sheet.** Builds, the ledger, records and backups are written to the app's cache and handed to the system share sheet (Save to Files, Drive, mail, AirDrop).
 - **Restore** takes a file, or a backup pasted from the clipboard.
 - **Sync keys take a few seconds the first time.** Expo Go has no WebCrypto, so the 150,000 PBKDF2 rounds run in JavaScript (`@noble/hashes`, `@noble/ciphers`). The result is kept in memory for the session only.
-- **Large records are stored in parts.** Android can refuse to read back one very large row, so a record over ~900 KB is split across `cali_valley_art_v1#…` part-keys with a small pointer in the main key. The JSON is the same.
-- **An unreadable saved record is never overwritten.** It is moved aside under `cali_valley_art_v1__unreadable_<date>` and a fresh workspace opens.
+- **Large records are stored in parts.** Android can refuse to read back one very large row, so a record over ~900 KB is split across `cali_valley_bots_v3#…` part-keys with a small pointer in the main key. The JSON is the same.
+- **An unreadable saved record is never overwritten.** It is moved aside under `cali_valley_bots_v3__unreadable_<date>` and a fresh workspace opens.
 
 ## Layout
 

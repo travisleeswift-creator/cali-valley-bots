@@ -13,7 +13,7 @@ export default function War() {
   const war = proj.war;
   const takes = war.takes || {};
   const synth = war.synth;
-  const chairId = war.chair || "isolde";
+  const chairId = war.chair || "marcus";
   const scroll = useRef<ScrollViewInstance>(null);
   const hasTakes = Object.keys(takes).length > 0;
   /* the question is typed locally and filed with the room when it convenes */
@@ -28,7 +28,7 @@ export default function War() {
         onContentSizeChange={() => { if (warRunning) scroll.current?.scrollToEnd({ animated: true }); }}>
         <Label style={{ marginBottom: 8 }}>Chair</Label>
         <View style={[kit.row, { marginBottom: 14 }]}>
-          {["isolde", "tomas", "mateo"].map(id => <Chip key={id} label={`${first(byId[id].name)} — ${byId[id].stage}`} color={C.gold} on={chairId === id} disabled={warRunning} onPress={() => S.setWarChair(id)} />)}
+          {["marcus", "elena", "jonas"].map(id => <Chip key={id} label={`${first(byId[id].name)} — ${byId[id].stage}`} color={C.gold} on={chairId === id} disabled={warRunning} onPress={() => S.setWarChair(id)} />)}
         </View>
         <Label style={{ marginBottom: 8 }}>In the room · {warParticipants.size} of {EMPLOYEES.length}</Label>
         <View style={[kit.row, { marginBottom: 16 }]}>
