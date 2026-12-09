@@ -1270,11 +1270,12 @@ function useFitToVisible() {
     const H = 200, mk = side => { const d = document.createElement("div"); d.setAttribute("aria-hidden", "true");
       d.style.cssText = `position:fixed;${side}:0;left:0;width:1px;height:${H}px;pointer-events:none;opacity:0;z-index:-1;`; document.body.appendChild(d); return d; };
     const top = mk("top"), bottom = mk("bottom");
-    let topFull = true, bottomSeen = H, timer = 0, applied = -1;
+    let topSeen = H, bottomSeen = H, timer = 0, applied = -1;
     const apply = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        let clip = topFull ? Math.round(H - bottomSeen) : 0;
+        /* compare the two strips, so a small offset of the whole frame doesn't count */
+        let clip = topSeen >= H * 0.75 ? Math.round(topSeen - bottomSeen) : 0;
         if (clip < 3) clip = 0;
         clip = Math.min(clip, 160);
         if (clip !== applied) { applied = clip; document.documentElement.style.setProperty("--clip-bottom", clip + "px"); }
@@ -1283,7 +1284,7 @@ function useFitToVisible() {
     const io = new IntersectionObserver(entries => {
       for (const e of entries) {
         const seen = e.intersectionRect && e.intersectionRect.height ? e.intersectionRect.height : e.intersectionRatio * H;
-        if (e.target === top) topFull = seen >= H - 1; else bottomSeen = seen;
+        if (e.target === top) topSeen = seen; else bottomSeen = seen;
       }
       apply();
     }, { threshold: Array.from({ length: 201 }, (_, i) => i / 200) });
