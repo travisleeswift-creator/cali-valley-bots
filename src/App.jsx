@@ -1105,7 +1105,7 @@ function Wordmark({ size = 36, sub = true, id = "w" }) {
       <Mark size={size} id={id} />
       <div className="wm-text">
         <div className="wm-top" style={{ fontSize: size * 0.49 }}>
-          Cali Valley <span className="wm-accent">Bots</span>
+          Cali Valley <span className="wm-accent">Bots</span> <span className="wm-ver">v{APP_VERSION}</span>
         </div>
         {sub && <div className="wm-sub">Studio · {EMPLOYEES.length} stations</div>}
       </div>
@@ -4345,6 +4345,8 @@ const CSS = `
 .wm-top{letter-spacing:-.03em;}
 .wm-accent{background:var(--neon);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(157,107,255,.55));}
 .wm-sub{color:#9AA3D6;}
+/* v3.1: the version on the front, the same as the zip name (Cali Valley Bots v3.1) */
+.wm-ver{font-family:var(--mono);font-weight:600;font-size:.62em;letter-spacing:.02em;color:#BFC6F5;vertical-align:.18em;margin-left:.12em;}
 .avatar{filter:drop-shadow(0 0 5px color-mix(in srgb,var(--a) 50%,transparent));}
 .avatar.ringed{filter:drop-shadow(0 0 9px color-mix(in srgb,var(--a) 75%,transparent));}
 

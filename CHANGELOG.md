@@ -12,6 +12,7 @@ Travis's request: upload options for briefs (as in Cali Valley Art), Convene's a
   - **Add text from a file**, which reads a text, PDF or Word file into the brief box to check before saving.
 - **Claude model (Claude page only):** the team now asks for **Claude Opus 5.5** at **high** effort by default. In Settings → Claude model you can change it to the most capable tier or your account's everyday model, and set the effort to high, medium or low. Settings shows which model answered last. If Opus 5.5 isn't available to the account, Claude answers on the most capable tier instead, without an error.
 - The Design & Brand round's lead label now follows the lead's name instead of a fixed one.
+- **The name on the front matches the zip:** the wordmark on the landing screen and in the sidebar reads "Cali Valley Bots v3.1", the same as `cali-valley-bots-v3.1.zip`, and the page is titled the same.
 - Version 3.1. Phone app 3.1.0 (advice notes reach the team's prompts on the phone too; the phone's edit screen is unchanged).
 
 ## 3.0 — 9 Dec 2026 · Built like Cali Valley Art v1.5
