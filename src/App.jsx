@@ -1172,7 +1172,7 @@ const VIEWS = [
 function gateTag(g) { return g.replace(/\s*\(.*\)/, "").replace(/ (Brief|Working Core|Feature Complete|Launch Lock|Release)$/, ""); }
 function NeonLine({ onOpen, busy }) {
   return (
-    <div className="nl" aria-label="The development line, station 1 to 14">
+    <div className="nl" aria-label={`The development line, station 1 to ${EMPLOYEES.length}`}>
       <div className="nl-track">
         {EMPLOYEES.map((e, i) => (
           <div key={e.id} className={"nl-stop" + (busy && busy.has(e.id) ? " live" : "")} style={{ "--a": e.accent, "--i": i }}>
@@ -1772,7 +1772,7 @@ export default function App() {
   /* ── backup / restore ── */
   function backupDoc() {
     const payload = { app: APP_NAME, version: 1, exportedAt: new Date().toISOString(), employees: EMPLOYEES.map(({ id, name, title, pod, owns }) => ({ id, name, title, pod, owns })), ...dataRef.current };
-    return { name: `CaliValleyArt_backup_${day(Date.now())}.json`, content: JSON.stringify(payload, null, 2), type: "application/json", label: "Backup", what: "every project, thread, record and ledger entry", after: "Keep it safe; Restore can load it on any device." };
+    return { name: `CaliValleyBotsV3_backup_${day(Date.now())}.json`, content: JSON.stringify(payload, null, 2), type: "application/json", label: "Backup", what: "every project, thread, record and ledger entry", after: "Keep it safe; Restore can load it on any device." };
   }
   function exportBackup() { saveDoc(backupDoc, { backup: true }); }
   function copyBackup() { copyDoc(backupDoc, { backup: true }); }

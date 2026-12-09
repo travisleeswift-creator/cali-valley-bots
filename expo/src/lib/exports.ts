@@ -123,7 +123,7 @@ export function recordsCSVDoc(P: Project): Doc | null {
 /* the full backup — same file the web app writes, restorable on either */
 export function backupDoc(data: Root): Doc {
   const payload = { ...data, app: APP_NAME, version: 1, exportedAt: new Date().toISOString(), employees: publicTeam() };
-  return { name: `CaliValleyArt_backup_${day(Date.now())}.json`, content: JSON.stringify(payload, null, 2), mime: "application/json" };
+  return { name: `CaliValleyBotsV3_backup_${day(Date.now())}.json`, content: JSON.stringify(payload, null, 2), mime: "application/json" };
 }
 
 const UTI: Record<string, string> = { "text/markdown": "net.daringfireball.markdown", "application/json": "public.json", "text/csv": "public.comma-separated-values-text" };
