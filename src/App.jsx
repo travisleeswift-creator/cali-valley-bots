@@ -1276,7 +1276,7 @@ function useFitToVisible() {
       timer = setTimeout(() => {
         /* compare the two strips, so a small offset of the whole frame doesn't count */
         let clip = topSeen >= H * 0.75 ? Math.round(topSeen - bottomSeen) : 0;
-        if (clip < 3) clip = 0;
+        clip = clip < 3 ? 0 : clip + 10;   // a little room to spare, so nothing sits on the very edge
         clip = Math.min(clip, 160);
         if (clip !== applied) { applied = clip; document.documentElement.style.setProperty("--clip-bottom", clip + "px"); }
       }, 250);
