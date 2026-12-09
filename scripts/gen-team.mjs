@@ -5,29 +5,25 @@ import fs from "node:fs";
 
 const TEAM = JSON.parse(fs.readFileSync("team/team.json", "utf8"));
 
-/* The development line: 14 stations in build order, one owner each (handbook §3). */
+/* The development line: 11 stations in build order, one owner each (handbook §3). */
 const PHASES = [
-  { id: "direct", name: "Direct", gate: "G0 Brief · G1 Look Lock", color: "#FFB627" },
-  { id: "prove", name: "Prove the fun", gate: "G2 Fun Gate", color: "#3DFF8F" },
-  { id: "build", name: "Build the world", gate: "G3 Vertical Slice", color: "#FF4D7A" },
-  { id: "light", name: "Light & feel", gate: "G3 Vertical Slice", color: "#22D3FF" },
-  { id: "ship", name: "Lock & ship", gate: "G4 Perf & Content Lock · G5 Release", color: "#C86BFF" },
+  { id: "define", name: "Define", gate: "G0 Brief · G1 Design & Architecture Lock", color: "#FFB627" },
+  { id: "core", name: "Build the core", gate: "G2 Working Core", color: "#22D3FF" },
+  { id: "experience", name: "Build the experience", gate: "G3 Feature Complete", color: "#C86BFF" },
+  { id: "ship", name: "Launch & ship", gate: "G4 Launch Lock · G5 Release", color: "#FF3DCB" },
 ];
 const LINE = [
-  ["isolde", "direct", "Brief & Look Lock", "Your brief", "Pillars, art bible, colour script, three style frames, the signed Look Lock", "G0 / G1"],
-  ["tomas", "direct", "Tech-art standards & budgets", "The Look Lock", "Tier/budget sheet, asset specs, material & shader standards, export pipeline and validators", "G1 (technical half)"],
-  ["eamon", "prove", "World & level blockout", "Pillars + budgets", "Grey-box levels, pacing map, sightlines, metrics and encounter spaces", ""],
-  ["rafael", "prove", "Core gameplay loop", "The blockout", "Playable prototype: game loop, controls, camera, input feel, save data", "G2 Fun Gate"],
-  ["dmitri", "prove", "Game AI & encounters", "The playable loop", "NPC behaviour, navigation, encounter & difficulty director, playtest bots", ""],
-  ["anika", "prove", "Physics & simulation", "Loop + AI", "Collision, rigid/soft bodies, cloth, vehicles, deterministic sim on budget", ""],
-  ["odalys", "build", "Environments & props", "Blockout + art bible", "Modular kits, trim sheets, baked props, dressed real-time scenes", ""],
-  ["kwame", "build", "Characters, rigs & animation", "Character pillars", "Sculpt → rig → skin → locomotion, facial and gameplay animation", ""],
-  ["yuki", "light", "Rendering & lighting", "Final assets", "WebGPU/WebGL pipeline, shaders, lighting, shadows, post stack on the render budget", "G3 Vertical Slice"],
-  ["zainab", "light", "VFX & post", "The lit scene", "Particles, shader effects, impacts, ambient VFX, grading with game-feel timing", ""],
-  ["priya", "light", "UI, HUD & motion", "The playable slice", "HUD, menus, transitions and the motion language at 60/120 fps", ""],
-  ["linnea", "light", "Audio & adaptive music", "Slice + motion timings", "Sound design, procedural audio, adaptive score, spatial mix", ""],
-  ["ngozi", "ship", "Performance gate", "Content-complete build", "Frame-time, memory, load and battery budgets met on every tier (veto power)", "G4 Perf & Content Lock"],
-  ["mateo", "ship", "QA & release gate", "The release candidate", "Device matrix, playtests, accessibility, regression, go / no-go", "G5 Release"],
+  ["elena", "define", "Brief, scope & spec", "Your brief", "Problem, users, v1 scope, what ships first, north-star metric, the product spec", "G0 Brief"],
+  ["amara", "define", "UX flows & design system", "The v1 spec", "Flows, IA, design tokens, key screens at phone and desktop with every state, the Design Lock", "G1 (design half)"],
+  ["marcus", "define", "Architecture & build plan", "Spec + Design Lock", "Architecture, ADRs, repo layout, budgets and the build plan in builds of at most 24 files", "G1 (technical half)"],
+  ["levi", "core", "Security & privacy", "The architecture", "Threat model, auth and session design, secret handling, data-protection rules", ""],
+  ["kai", "core", "Backend, data & API", "Architecture + security rules", "Data model, migrations, API contracts, real-time and sync, integrations", ""],
+  ["diego", "core", "Platform, PWA & offline", "The API contracts", "App shell, service worker, offline cache, installability, edge and sync rules", "G2 Working Core"],
+  ["alexander", "experience", "Web front end", "Design Lock + API + app shell", "Web screens and components with every state, on the Core Web Vitals budget, accessible", ""],
+  ["sophia", "experience", "Mobile app", "Design Lock + API", "Mobile screens, navigation, deep links, offline-first data, store readiness", ""],
+  ["isabella", "experience", "Media, timing & data correctness", "The built screens", "Audio, media and timing features, import/export formats with round-trip tests", "G3 Feature Complete"],
+  ["nicole", "ship", "Deploy, ops & cost", "The feature-complete build", "CI/CD, hosting, domains, backups with a tested restore, monitoring, the running-cost sheet", "G4 Launch Lock"],
+  ["jonas", "ship", "QA & release gate", "The release candidate", "Test plan, regression suites, device matrix, severity triage, go / no-go", "G5 Release"],
 ];
 const byTeamId = Object.fromEntries(TEAM.employees.map(e => [e.id, e]));
 if (LINE.length !== TEAM.employees.length || LINE.some(l => !byTeamId[l[0]])) throw new Error("LINE and team.json disagree");
@@ -61,8 +57,8 @@ splice("src/App.jsx", "TEAM", empJs);
 splice("src/App.jsx", "CVS", cvsJs);
 splice("expo/src/lib/core.ts", "TEAM", "export " + empJs.replace("const EMPLOYEES = [", "export const EMPLOYEES: Emp[] = [").replace(/^export const PHASES/, "export const PHASES"));
 fs.writeFileSync("expo/src/lib/cvs.ts", `/* ──────────────────────────────────────────────────────────────
-   FULL CVs — each Cali Valley Art agent's complete CV, sent with every call they make.
-   Generated from team/cvs/<id>.md by scripts/gen-team.mjs. Employers, games and
+   FULL CVs — each Cali Valley Bots agent's complete CV, sent with every call they make.
+   Generated from team/cvs/<id>.md by scripts/gen-team.mjs. Employers and
    achievements are fictional.
 ────────────────────────────────────────────────────────────── */
 export ${cvsJs.replace("const CVS = {", "const CVS: Record<string, string> = {")}
