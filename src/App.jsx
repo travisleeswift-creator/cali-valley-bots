@@ -1258,7 +1258,42 @@ function Hero({ onEnter, projectName, recordCount }) {
 
 const HERO_ROLE = { elena: "Product", amara: "Design", marcus: "Architecture", levi: "Security", kai: "Backend", diego: "PWA · platform", alexander: "Web", sophia: "Mobile", isabella: "Media · data", nicole: "DevOps", jonas: "QA" };
 
+/* v3.1 fit: in some Claude views (the full view) the bottom of the page sits
+   below what the window shows, so the last part of the sidebar and the message
+   box can't be reached. Two invisible 200 px strips are pinned to the top and
+   bottom of the page; the browser reports how much of each is on screen. When
+   the top is fully on screen and part of the bottom isn't, the app is made
+   shorter by exactly that much, so its bottom edge is always in view. */
+function useFitToVisible() {
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") return;
+    const H = 200, mk = side => { const d = document.createElement("div"); d.setAttribute("aria-hidden", "true");
+      d.style.cssText = `position:fixed;${side}:0;left:0;width:1px;height:${H}px;pointer-events:none;opacity:0;z-index:-1;`; document.body.appendChild(d); return d; };
+    const top = mk("top"), bottom = mk("bottom");
+    let topFull = true, bottomSeen = H, timer = 0, applied = -1;
+    const apply = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        let clip = topFull ? Math.round(H - bottomSeen) : 0;
+        if (clip < 3) clip = 0;
+        clip = Math.min(clip, 160);
+        if (clip !== applied) { applied = clip; document.documentElement.style.setProperty("--clip-bottom", clip + "px"); }
+      }, 250);
+    };
+    const io = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        const seen = e.intersectionRect && e.intersectionRect.height ? e.intersectionRect.height : e.intersectionRatio * H;
+        if (e.target === top) topFull = seen >= H - 1; else bottomSeen = seen;
+      }
+      apply();
+    }, { threshold: Array.from({ length: 201 }, (_, i) => i / 200) });
+    io.observe(top); io.observe(bottom);
+    return () => { io.disconnect(); clearTimeout(timer); top.remove(); bottom.remove(); };
+  }, []);
+}
+
 export default function App() {
+  useFitToVisible();
   const [data, setData] = useState(null);
   const dataRef = useRef(null);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
@@ -3691,7 +3726,7 @@ const CSS = `
   --lift:0 14px 34px -16px rgba(0,0,0,.7);
 }
 .gt-root,.gt-root *{box-sizing:border-box;}
-.gt-root{display:flex;height:100vh;height:100dvh;min-height:520px;color:var(--text);font-family:var(--body);overflow:hidden;position:relative;
+.gt-root{display:flex;height:100vh;height:100dvh;height:calc(100vh - var(--clip-bottom,0px));height:calc(100dvh - var(--clip-bottom,0px));min-height:360px;color:var(--text);font-family:var(--body);overflow:hidden;position:relative;
   background:
     radial-gradient(900px 520px at -6% -12%,rgba(244,184,96,.13),transparent 62%),
     radial-gradient(760px 520px at 108% 112%,rgba(242,120,92,.11),transparent 60%),
@@ -3776,7 +3811,7 @@ const CSS = `
 .fc-role{font-size:11px;color:color-mix(in srgb,var(--a) 62%,#DDE2F7);margin-top:1px;white-space:nowrap;}
 
 /* ── glass sidebar ── */
-.side{width:292px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--hair);min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:rgba(157,107,255,.35) transparent;
+.side{width:292px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--hair);min-height:0;overflow-y:auto;padding-bottom:28px;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:rgba(157,107,255,.35) transparent;
   background:linear-gradient(180deg,rgba(22,30,68,.62),rgba(9,13,32,.66));-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%);
   box-shadow:inset -1px 0 0 rgba(255,255,255,.03);transition:width .28s var(--ease);}
 .gt-root .side::-webkit-scrollbar{width:6px;}
