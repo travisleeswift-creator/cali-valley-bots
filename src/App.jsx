@@ -189,8 +189,13 @@ function parseAIReply(style, data) {
 }
 
 function projectContext(proj) {
-  return proj ? `PROJECT: ${proj.name}\n${proj.brief || "(No brief written yet — ask the operator what the app is before assuming.)"}` : "";
+  if (!proj) return "";
+  const notes = String(proj.notes || "").trim();
+  return `PROJECT: ${proj.name}\n${proj.brief || "(No brief written yet — ask the operator what the app is before assuming.)"}` +
+    (notes ? `\n\nTHE OPERATOR'S ADVICE NOTES FOR THIS PROJECT (standing guidance: follow it in every reply; if it conflicts with the brief or a teammate, say so plainly and ask):\n${notes}` : "");
 }
+/* v3.1: the brief goes into every call, so it has a ceiling; long documents belong on the line as attachments. */
+const BRIEF_MAX = 60000, BRIEF_LONG = 20000, NOTES_MAX = 8000;
 
 const bullets = a => (a || []).map(x => `- ${x}`).join("\n");
 const handoffLines = e => (e.handoffs || []).map(h => `- ${h.with}${h.studio && h.studio !== APP_NAME ? ` (${h.studio} — advise the operator to bring them in; you cannot relay to them)` : ""}: ${h.what}`).join("\n");
@@ -451,8 +456,8 @@ let FEED_SEQ = 0;
 const feedId = () => `f${Date.now().toString(36)}_${(FEED_SEQ++).toString(36)}`;
 
 /* ── data model: projects ── */
-function newProject(id, name, brief) {
-  return { id, name, brief: brief || "", createdAt: Date.now(), threads: emptyThreads(), archive: {}, feed: [], relayLog: [], ledger: [], records: [], war: { prompt: "", chair: DESIGN_CHAIR, takes: {}, synth: null } };
+function newProject(id, name, brief, notes) {
+  return { id, name, brief: brief || "", notes: notes || "", createdAt: Date.now(), threads: emptyThreads(), archive: {}, feed: [], relayLog: [], ledger: [], records: [], war: { prompt: "", chair: DESIGN_CHAIR, takes: {}, synth: null } };
 }
 
 /* v1.5.2: text left in the War Room box that the operator didn't type for the next round —
@@ -607,6 +612,7 @@ function mergeProject(a, b) {
   const hasWar = a.war && (Object.keys(a.war.takes || {}).length || a.war.synth || a.war.prompt);
   return {
     ...a,
+    ...(a.notes ? {} : b.notes ? { notes: b.notes } : {}),
     threads, archive,
     feed: unionBy(a.feed, b.feed, f => f.id).sort(byTs),
     relayLog: unionBy(a.relayLog, b.relayLog, x => `${x.t}|${x.from}|${x.to}`),
@@ -709,7 +715,7 @@ const kb2 = n => `${Math.max(1, Math.round((n || 0) / 1024)).toLocaleString()} K
    Everything is inline (no zip or GitHub library), so this file still
    imports nothing but react and still pastes straight into Claude.
 ────────────────────────────────────────────────────────────── */
-const APP_VERSION = "3.0";
+const APP_VERSION = "3.1";
 const GH_TOKEN_KEY = "cali_valley_bots_v3_github";   // this browser only — never in the record, a backup, an export or Sync
 const GH_API = "https://api.github.com";
 const MAX_CODE_FILES = 24;
@@ -1313,13 +1319,18 @@ export default function App() {
   const [attBusy, setAttBusy] = useState(false);
   const [attHere, setAttHere] = useState({});         // "buildId:path" → true/false: are an attached file's bytes on this device?
   const attInputRef = useRef(null);
-  /* document attach: War Room + station 1 (Elena) only. Hooks stay here, before any early return. */
+  /* document attach: War Room, station 1 (Elena) and Start the line. Hooks stay here, before any early return. */
   const [chatDocs, setChatDocs] = useState([]);
   const [warDocs, setWarDocs] = useState([]);
   const [docBusy, setDocBusy] = useState(false);
   const [docOver, setDocOver] = useState(null);
   const chatDocInputRef = useRef(null);
   const warDocInputRef = useRef(null);
+  /* v3.1: briefs can be uploaded or pasted when starting the line too, and pasted anywhere a document can go */
+  const [startDocs, setStartDocs] = useState([]);
+  const startDocInputRef = useRef(null);
+  const [pasteDoc, setPasteDoc] = useState(null);   // { kind, name, text } while the Paste text box is open
+  const briefDocInputRef = useRef(null);
   /* when a build opens in the code view, check which attached files' bytes are on this device */
   useEffect(() => {
     if (!codeView) return;
@@ -1560,9 +1571,9 @@ export default function App() {
   }
 
   async function onSend() {
-    const lineDocs = (!multiMode && activeId === EMPLOYEES[0].id) ? chatDocs.filter(d => d.text && !d.error) : [];
+    const station1Docs = (!multiMode && activeId === EMPLOYEES[0].id) ? chatDocs.filter(d => d.text && !d.error) : [];
     const t = input.trim();
-    if ((!t && !lineDocs.length) || locked || docBusy) return;
+    if ((!t && !station1Docs.length) || locked || docBusy) return;
     if (multiMode) {
       const ids = EMPLOYEES.filter(e => multiTargets.has(e.id)).map(e => e.id);
       if (ids.length < 2) return;
@@ -1572,8 +1583,8 @@ export default function App() {
       await runPool(ids, POOL, async id => { await runTurn(pid, id, t, null, 0, "multi", false); });
       return;
     }
-    const names = attachmentNames(lineDocs);
-    const forAI = t ? (t + formatAttachedDocs(lineDocs)) : formatAttachedDocs(lineDocs).replace(/^\n+/, "");
+    const names = attachmentNames(station1Docs);
+    const forAI = t ? (t + formatAttachedDocs(station1Docs)) : formatAttachedDocs(station1Docs).replace(/^\n+/, "");
     const display = t || (names.length ? `Attached: ${names.join(", ")}` : "");
     setInput("");
     setChatDocs([]);
@@ -1602,8 +1613,8 @@ export default function App() {
   async function addComposerDocs(kind, fileList) {
     const picked = Array.from(fileList || []);
     if (!picked.length) return;
-    const inputEl = kind === "war" ? warDocInputRef.current : chatDocInputRef.current;
-    const setDocs = kind === "war" ? setWarDocs : setChatDocs;
+    const inputEl = docInputOf(kind);
+    const setDocs = docSetterOf(kind);
     setDocBusy(true);
     const added = [], refused = [];
     let warned = false;
@@ -1638,8 +1649,57 @@ export default function App() {
     ].filter(Boolean).join(" "));
   }
   function removeComposerDoc(kind, id) {
-    (kind === "war" ? setWarDocs : setChatDocs)(list => list.filter(d => d.id !== id));
+    docSetterOf(kind)(list => list.filter(d => d.id !== id));
   }
+  /* v3.1 — Paste text: long text becomes a named document, sent like an uploaded file. */
+  function openPaste(kind) {
+    const have = (kind === "war" ? warDocs : kind === "line" ? startDocs : chatDocs).filter(d => /^Pasted text \d+$/.test(d.name)).length;
+    setPasteDoc({ kind, name: `Pasted text ${have + 1}`, text: "" });
+  }
+  function addPastedDoc() {
+    if (!pasteDoc) return;
+    const raw = String(pasteDoc.text || "");
+    if (!raw.trim()) return;
+    const name = (String(pasteDoc.name || "").trim() || "Pasted text").slice(0, 80);
+    const cut = raw.length > DOC_TEXT_LIMIT;
+    const text = cut ? raw.slice(0, DOC_TEXT_LIMIT) + `\n\n[Truncated: this text was longer than ${DOC_TEXT_LIMIT.toLocaleString()} characters. The rest was not sent.]` : raw;
+    const rec = { id: uid("d"), name, size: new TextEncoder().encode(raw).length, text, truncated: cut, pasted: true };
+    docSetterOf(pasteDoc.kind)(list => [...list.filter(d => d.name !== name), rec]);
+    setPasteDoc(null);
+    setDataNote(`Attached your pasted text as "${name}" (${kb2(rec.size)})${cut ? `, cut to ${DOC_TEXT_LIMIT.toLocaleString()} characters` : ""}.`);
+  }
+  /* v3.1 — Edit project: read a document's text into the brief box (the operator sees and can edit it before saving). */
+  async function addBriefDocs(fileList) {
+    const picked = Array.from(fileList || []);
+    if (!picked.length || !projEdit) return;
+    setDocBusy(true);
+    const parts = [], skipped = [];
+    try {
+      for (const file of picked) {
+        if (!isDocFile(file)) { skipped.push(`${file.name} (not a text, PDF or Word document)`); continue; }
+        const out = await readDocFile(file);
+        if (out.error) { skipped.push(`${file.name} (${out.error})`); continue; }
+        parts.push(`----- From ${file.name} -----\n${String(out.text || "").trim()}`);
+      }
+    } finally {
+      setDocBusy(false);
+      if (briefDocInputRef.current) briefDocInputRef.current.value = "";
+    }
+    let cut = false;
+    if (parts.length) setProjEdit(pe => {
+      if (!pe) return pe;
+      let next = (pe.brief.trim() ? pe.brief.trim() + "\n\n" : "") + parts.join("\n\n");
+      if (next.length > BRIEF_MAX) { next = next.slice(0, BRIEF_MAX); cut = true; }
+      return { ...pe, brief: next };
+    });
+    setDataNote([
+      parts.length ? `Added the text of ${picked.length - skipped.length} file${picked.length - skipped.length === 1 ? "" : "s"} to the brief. Check it, then press Save.` : "",
+      cut ? `The brief stops at ${BRIEF_MAX.toLocaleString()} characters, so the end was cut. Attach long documents when you start the line instead.` : "",
+      skipped.length ? `Not added: ${skipped.join("; ")}.` : "",
+    ].filter(Boolean).join(" "));
+  }
+  function docSetterOf(kind) { return kind === "war" ? setWarDocs : kind === "line" ? setStartDocs : setChatDocs; }
+  function docInputOf(kind) { return (kind === "war" ? warDocInputRef : kind === "line" ? startDocInputRef : chatDocInputRef).current; }
   function onDocDragOver(kind, ev) { ev.preventDefault(); ev.stopPropagation(); ev.dataTransfer.dropEffect = "copy"; setDocOver(kind); }
   function onDocDragLeave(kind, ev) { if (!ev.currentTarget.contains(ev.relatedTarget)) setDocOver(k => k === kind ? null : k); }
   function onDocDrop(kind, ev) { ev.preventDefault(); ev.stopPropagation(); setDocOver(null); const files = ev.dataTransfer && ev.dataTransfer.files; if (files && files.length) addComposerDocs(kind, files); }
@@ -1662,9 +1722,10 @@ export default function App() {
     return (
       <>
         <input ref={inputRef} type="file" multiple hidden accept={DOC_ACCEPT} onChange={ev => addComposerDocs(kind, ev.target.files)} />
-        <button type="button" className="doc-attach" title="Attach a document" aria-label="Attach a document" disabled={locked || docBusy} onClick={() => inputRef.current && inputRef.current.click()}>
+        <button type="button" className="doc-attach" title="Attach a document (text, PDF or Word)" aria-label="Attach a document" disabled={locked || docBusy} onClick={() => inputRef.current && inputRef.current.click()}>
           <Icon name="paperclip" size={18} />
         </button>
+        <button type="button" className="doc-attach doc-paste" title="Paste text as a document" aria-label="Paste text as a document" disabled={locked || docBusy} onClick={() => openPaste(kind)}>Paste</button>
       </>
     );
   }
@@ -1723,15 +1784,15 @@ export default function App() {
   }
   function saveProject() {
     if (!projEdit || !projEdit.name.trim()) return;
-    const name = projEdit.name.trim(), brief = projEdit.brief.trim();
+    const name = projEdit.name.trim(), brief = projEdit.brief.trim().slice(0, BRIEF_MAX), notes = String(projEdit.notes || "").trim().slice(0, NOTES_MAX);
     if (projEdit.id) {
-      updProj(projEdit.id, p => ({ ...p, name, brief, briefHistory: [...(p.briefHistory || []), { at: Date.now(), name: p.name, brief: p.brief }] }));
-      setDataNote(`Project "${name}" updated — the previous name/brief is kept in its history.`);
+      updProj(projEdit.id, p => ({ ...p, name, brief, notes, briefHistory: [...(p.briefHistory || []), { at: Date.now(), name: p.name, brief: p.brief, notes: p.notes || "" }] }));
+      setDataNote(`Project "${name}" updated — the previous name, brief and advice notes are kept in its history.`);
     } else {
       if (locked) return;
       let id = slug(name).toLowerCase().slice(0, 32);
       while (dataRef.current.projects[id]) id = id + "_" + Math.random().toString(36).slice(2, 5);
-      commit(d => ({ ...d, projects: { ...d.projects, [id]: newProject(id, name, brief) }, projectOrder: [...d.projectOrder, id], activeProjectId: id }));
+      commit(d => ({ ...d, projects: { ...d.projects, [id]: newProject(id, name, brief, notes) }, projectOrder: [...d.projectOrder, id], activeProjectId: id }));
       setMultiMode(false); setView("chat");
       setDataNote(`Project "${name}" created and opened. Every worker now has its brief as their product context.`);
     }
@@ -1856,7 +1917,7 @@ export default function App() {
   function designMessage(proj, q, lead) {
     const plan = latestSynthesisOf(proj);
     return `${q}\n\n` + (plan ? `THE FUNCTIONAL PLAN (already agreed — do not reopen it):\n${plan}\n\n` : "(No functional War Room summary is on record yet — work from the project brief.)\n\n") +
-      (lead ? `AMARA'S DIRECTION (design lead — build on it):\n${lead}` : "You speak first. Set the direction.");
+      (lead ? `${first(byId[DESIGN_LEAD].name).toUpperCase()}'S DIRECTION (design lead — build on it):\n${lead}` : "You speak first. Set the direction.");
   }
   async function convene() {
     const design = warDesign;
@@ -2363,8 +2424,8 @@ export default function App() {
   function exportRecordsMarkdown() { saveDoc(recordsMdDoc); }
 
   function recordsJsonDoc() {
-    const { id, name, brief, createdAt, briefHistory } = P;
-    const payload = { app: APP_NAME, kind: "project-record", version: 1, exportedAt: new Date().toISOString(), project: { id, name, brief, createdAt, briefHistory }, employees: EMPLOYEES.map(({ id, name, title, pod, owns }) => ({ id, name, title, pod, owns })), records: P.records, ledger: P.ledger, relayLog: P.relayLog, threads: P.threads, archive: P.archive, feed: P.feed, war: P.war, codeBuilds: P.codeBuilds || [] };
+    const { id, name, brief, notes, createdAt, briefHistory } = P;
+    const payload = { app: APP_NAME, kind: "project-record", version: 1, exportedAt: new Date().toISOString(), project: { id, name, brief, notes: notes || "", createdAt, briefHistory }, employees: EMPLOYEES.map(({ id, name, title, pod, owns }) => ({ id, name, title, pod, owns })), records: P.records, ledger: P.ledger, relayLog: P.relayLog, threads: P.threads, archive: P.archive, feed: P.feed, war: P.war, codeBuilds: P.codeBuilds || [] };
     return { name: `${slug(P.name)}_worker_record_${day(Date.now())}.json`, content: JSON.stringify(payload, null, 2), type: "application/json", label: `Project record (${P.records.length} entries, JSON)`, what: `project record, ${P.records.length} entries as JSON`, after: "Restore can load it on any device." };
   }
   function exportRecordsJSON() { saveDoc(recordsJsonDoc); }
@@ -2404,14 +2465,42 @@ export default function App() {
 
   /* ── shell helpers ── */
   /* Feed a brief into station 1; auto-relay carries it down the line. */
-  async function startLine() {
-    const t = lineBrief.trim();
-    if (!t || locked) return;
-    setLineBrief(""); setMultiMode(false); setAutoRelay(true);
+  async function startLine(override) {
+    const fromWar = override != null;
+    const t = (fromWar ? String(override) : lineBrief).trim();
+    const docs = fromWar ? [] : startDocs.filter(d => d.text && !d.error);
+    if ((!t && !docs.length) || locked || docBusy) return;
+    if (!fromWar) { setLineBrief(""); setStartDocs([]); }
+    setMultiMode(false); setAutoRelay(true);
     setActiveId(EMPLOYEES[0].id); setView("chat");
-    addRecord(pid, { empId: "you", source: "operator", text: t, to: EMPLOYEES[0].id, via: "line" });
-    await runTurn(pid, EMPLOYEES[0].id, `LINE START — take this brief through your station, then relay to station 2 so it moves down the development line.\n\n${t}`, null, 0, "chat", true, true);
+    const names = attachmentNames(docs);
+    const shown = t || `Attached: ${names.join(", ")}`;
+    addRecord(pid, { empId: "you", source: "operator", text: shown, to: EMPLOYEES[0].id, via: fromWar ? "war-to-line" : "line", ...(names.length ? { attachments: names } : {}) });
+    const head = "LINE START — take this brief through your station, then relay to station 2 so it moves down the development line.";
+    const display = `${head}\n\n${shown}`;
+    const forAI = `${head}\n\n${t || `The brief is in the attached document${names.length === 1 ? "" : "s"}.`}` + formatAttachedDocs(docs);
+    await runTurn(pid, EMPLOYEES[0].id, display, null, 0, "chat", true, true, names.length ? { apiText: forAI, attachments: names } : {});
   }
+  /* v3.1 — the War Room's answer goes onto the line: straight away, or into the Start the line box to edit first. */
+  function warLineBrief() {
+    const w = war || {}, sy = w.synth;
+    if (!sy || sy.status !== "done") return "";
+    const asked = String(w.asked || w.prompt || "").trim();
+    const chair = byId[sy.chair] ? first(byId[sy.chair].name) : "the chair";
+    return `${w.mode === "design" ? "DESIGN & BRAND SUMMARY" : "WAR ROOM ANSWER"} (chaired by ${chair})` +
+      (asked ? ` — the question was: ${asked.length > 600 ? asked.slice(0, 600) + "…" : asked}` : "") + `\n\n${sy.text}`;
+  }
+  function sendWarToLine(edit) {
+    const t = warLineBrief();
+    if (!t || locked) return;
+    if (edit) {
+      setLineBrief(t); setView("line");
+      setDataNote(`The room's answer is in the Start the line box. Edit it, add files if you like, then press "Start at station 1".`);
+      return;
+    }
+    startLine(t);
+  }
+
   const go = v => { if (v === "settings") setSettingsDraft(settings); setView(v); };
   const toggleMulti = on => { setMultiMode(on); if (on) { if (multiTargets.size === 0) setMultiTargets(new Set([activeId])); setView("chat"); } };
   const pickWorker = id => {
@@ -2427,8 +2516,8 @@ export default function App() {
     ...EMPLOYEES.map(e => ({ k: "w-" + e.id, group: "Workers", label: e.name, hint: e.title, emp: e, run: () => { setMultiMode(false); setActiveId(e.id); setView("chat"); } })),
     ...VIEWS.map(v => ({ k: "v-" + v.id, group: "Views", label: v.label, hint: view === v.id ? "You are here" : "Open " + v.label, icon: v.icon, run: () => go(v.id) })),
     ...data.projectOrder.map(id => ({ k: "p-" + id, group: "Projects", label: data.projects[id].name, hint: id === pid ? "Current project" : "Switch the whole team to this app", proj: true, run: () => switchProject(id) })),
-    { k: "a-new", group: "Actions", label: "New project", hint: "Give the team a new app to build", run: () => setProjEdit({ id: null, name: "", brief: "" }) },
-    { k: "a-edit", group: "Actions", label: "Edit this project's brief", hint: P.name, run: () => setProjEdit({ id: pid, name: P.name, brief: P.brief }) },
+    { k: "a-new", group: "Actions", label: "New project", hint: "Give the team a new app to build", run: () => setProjEdit({ id: null, name: "", brief: "", notes: "" }) },
+    { k: "a-edit", group: "Actions", label: "Edit this project's brief and advice notes", hint: P.name, run: () => setProjEdit({ id: pid, name: P.name, brief: P.brief || "", notes: P.notes || "" }) },
     { k: "a-multi", group: "Actions", label: multiMode ? "Turn multi-send off" : "Turn multi-send on", hint: "One message to several workers", run: () => toggleMulti(!multiMode) },
     { k: "a-relay", group: "Actions", label: autoRelay ? "Turn auto-relay off" : "Turn auto-relay on", hint: "Hand-offs chain on their own", run: () => setAutoRelay(v => !v) },
     { k: "a-builds", group: "Actions", label: "Download all signed-off builds", hint: `${ledger.length} on ${P.name}`, run: downloadAllBuilds },
@@ -2479,8 +2568,8 @@ export default function App() {
             <select value={pid} onChange={e => switchProject(e.target.value)} disabled={locked} title={locked ? "Wait for replies to finish before switching" : "Switch project"}>
               {data.projectOrder.map(id => <option key={id} value={id}>{data.projects[id].name}</option>)}
             </select>
-            <button className="proj-btn" onClick={() => setProjEdit({ id: pid, name: P.name, brief: P.brief })} title="Rename / edit this project's brief">Edit</button>
-            <button className="proj-btn" onClick={() => setProjEdit({ id: null, name: "", brief: "" })} disabled={locked} title="New project">+ New</button>
+            <button className="proj-btn" onClick={() => setProjEdit({ id: pid, name: P.name, brief: P.brief || "", notes: P.notes || "" })} title="Rename / edit this project's brief and advice notes">Edit</button>
+            <button className="proj-btn" onClick={() => setProjEdit({ id: null, name: "", brief: "", notes: "" })} disabled={locked} title="New project">+ New</button>
           </div>
           <button className="proj-mini" onClick={() => setPalette({ q: "project", i: 0 })} title={`Project: ${P.name}`}>{P.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "P"}</button>
         </div>
@@ -2583,14 +2672,16 @@ export default function App() {
             </header>
             <div className="scroll line-scroll" ref={scrollRef}>
               <NeonLine busy={busy} onOpen={id => { setMultiMode(false); setActiveId(id); setView("chat"); }} />
-              <div className="line-start">
+              <div className={"line-start" + (docOver === "line" ? " over" : "")} onDragOver={e => onDocDragOver("line", e)} onDragLeave={e => onDocDragLeave("line", e)} onDrop={e => onDocDrop("line", e)}>
                 <div className="ls-h">Start the line</div>
-                <p>Give the studio a brief. {first(EMPLOYEES[0].name)} takes it first, then it moves down the line station by station (auto-relay chains up to {MAX_CHAIN} hand-offs, then waits for you to press Continue).</p>
+                <p>Give the studio a brief. {first(EMPLOYEES[0].name)} takes it first, then it moves down the line station by station (auto-relay chains up to {MAX_CHAIN} hand-offs, then waits for you to press Continue). Type it, upload it (text, PDF or Word — or drop the file here), or paste it in as a document.</p>
+                {docChips("line", startDocs)}
                 <div className="ls-row">
+                  <div className="ls-tools">{attachBtn("line", startDocInputRef)}</div>
                   <textarea rows={2} value={lineBrief} onChange={e => setLineBrief(e.target.value)} disabled={locked}
                     onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); startLine(); } }}
                     placeholder="e.g. A booking app for a local cleaning business: customers book and pay a deposit on their phone, the owner sees the week's jobs, installable, free to host…" />
-                  <button className="send" onClick={startLine} disabled={locked || !lineBrief.trim()}>Start at station 1</button>
+                  <button className="send" onClick={() => startLine()} disabled={locked || docBusy || (!lineBrief.trim() && !startDocs.some(d => d.text && !d.error))}>Start at station 1</button>
                 </div>
               </div>
               {PHASES.map(ph => (
@@ -2877,6 +2968,12 @@ export default function App() {
                   {warSynth.status === "pending" && <div className="synth-body pending"><span className="dot" /><span className="dot" /><span className="dot" /> gathering the takes into one plan…</div>}
                   {warSynth.status === "err" && <div className="synth-body err">Synthesis dropped — reconvene to retry.</div>}
                   {warSynth.status === "done" && <div className="synth-body">{warSynth.text}</div>}
+                  {warSynth.status === "done" && (
+                    <div className="synth-acts">
+                      <button className="ro-btn" onClick={() => sendWarToLine(false)} disabled={locked}>Send to the line → {first(EMPLOYEES[0].name)}</button>
+                      <button className="ro-btn ghost" onClick={() => sendWarToLine(true)} disabled={locked}>Edit it first in Start the line</button>
+                    </div>
+                  )}
                 </div>
               )}
               {Object.keys(warTakes).length === 0 && (
@@ -3382,6 +3479,29 @@ export default function App() {
           );
         })()}
 
+        {/* ── v3.1 PASTE TEXT MODAL ── */}
+        {pasteDoc && (
+          <div className="modal-wrap" onClick={ev => { if (ev.target.classList.contains("modal-wrap")) setPasteDoc(null); }}>
+            <div className="modal" style={{ "--a": "#22E5FF" }}>
+              <div className="modal-h">
+                <div>
+                  <div className="modal-title">Paste text</div>
+                  <div className="modal-sub">It is attached as a document {pasteDoc.kind === "war" ? "to your War Room question" : pasteDoc.kind === "line" ? `to the brief that starts the line (${first(EMPLOYEES[0].name)})` : `to your message to ${first(EMPLOYEES[0].name)}`}, the same as an uploaded file, and its name is filed in Records.</div>
+                </div>
+                <button className="modal-x" onClick={() => setPasteDoc(null)}>×</button>
+              </div>
+              <label className="fld"><span>Name</span>
+                <input value={pasteDoc.name} maxLength={80} onChange={ev => { const v = ev.target.value; setPasteDoc(d => d && { ...d, name: v }); }} /></label>
+              <label className="fld"><span>Text <em>{(pasteDoc.text || "").length.toLocaleString()} characters</em></span>
+                <textarea autoFocus rows={12} value={pasteDoc.text} placeholder="Paste a brief, notes, an email, a spec — any text." onChange={ev => { const v = ev.target.value; setPasteDoc(d => d && { ...d, text: v }); }} /></label>
+              <div className="modal-foot">
+                <button className="mf ghost" onClick={() => setPasteDoc(null)}>Cancel</button>
+                <button className="mf go" onClick={addPastedDoc} disabled={!String(pasteDoc.text || "").trim()}>Attach</button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ── PROJECT MODAL ── */}
         {projEdit && (
           <div className="modal-wrap" onClick={ev => { if (ev.target.classList.contains("modal-wrap")) setProjEdit(null); }}>
@@ -3396,7 +3516,37 @@ export default function App() {
               <label className="fld"><span>Project / app name <em>required</em></span>
                 <input autoFocus value={projEdit.name} placeholder="e.g. McKenzie Friends" onChange={ev => { const v = ev.target.value; setProjEdit(p => ({ ...p, name: v })); }} /></label>
               <label className="fld"><span>What is the app? (brief)</span>
-                <textarea rows={7} value={projEdit.brief} placeholder="What it does, who it's for, platforms, stack, what's decided, what's not, constraints (budget, hosting, legal)…" onChange={ev => { const v = ev.target.value; setProjEdit(p => ({ ...p, brief: v })); }} /></label>
+                <textarea rows={7} maxLength={BRIEF_MAX} value={projEdit.brief} placeholder="What it does, who it's for, platforms, stack, what's decided, what's not, constraints (budget, hosting, legal)…" onChange={ev => { const v = ev.target.value; setProjEdit(p => ({ ...p, brief: v })); }} /></label>
+              <div className="brief-tools">
+                <input ref={briefDocInputRef} type="file" multiple hidden accept={DOC_ACCEPT} onChange={ev => addBriefDocs(ev.target.files)} />
+                <button type="button" className="mf ghost sm" onClick={() => briefDocInputRef.current && briefDocInputRef.current.click()} disabled={docBusy}>{docBusy ? "Reading…" : "Add text from a file"}</button>
+                <span className={"brief-count" + (projEdit.brief.length > BRIEF_LONG ? " long" : "")}>{projEdit.brief.length.toLocaleString()} characters{projEdit.brief.length > BRIEF_LONG ? " · long: the brief goes into every reply, so attach long documents when you start the line" : ""}</span>
+              </div>
+              <details className="advice">
+                <summary>Advice: what makes a strong brief</summary>
+                <ul>
+                  <li><b>What it does</b>, in one or two plain sentences.</li>
+                  <li><b>Who uses it</b> and on which devices: phone, desktop, or both; installable or not.</li>
+                  <li><b>The must-haves for version 1</b>, and what can wait for later.</li>
+                  <li><b>What's already decided</b> (name, brand, stack, hosting) and what's still open for the team to propose.</li>
+                  <li><b>Money and limits:</b> budget, free or paid hosting, taking payments, and any deadline.</li>
+                  <li><b>Anything sensitive:</b> personal data, logins, payments or legal rules the app must respect.</li>
+                </ul>
+                <p>Keep it to what is true today. When something changes, edit the brief: the old version is kept in the project's history.</p>
+              </details>
+              <label className="fld"><span>Advice notes for the team <em>optional · every member follows these on every reply</em></span>
+                <textarea rows={4} maxLength={NOTES_MAX} value={projEdit.notes || ""} placeholder="e.g. Open-source tools only. Free hosting tier first. Never delete user data. Ask me before adding any paid service. Short, direct answers with one clear recommendation." onChange={ev => { const v = ev.target.value; setProjEdit(p => ({ ...p, notes: v })); }} /></label>
+              <details className="advice">
+                <summary>Advice: what to put in advice notes</summary>
+                <ul>
+                  <li><b>Your standing rules</b>, e.g. "open-source tools only", "free tier first", "never delete data".</li>
+                  <li><b>What to check with you first</b>, e.g. "ask before any paid service, new domain or app-store account".</li>
+                  <li><b>How you want answers</b>, e.g. "short and direct", "give options with one recommendation".</li>
+                  <li><b>Brand and wording</b>: names, colours, tone and spelling to keep to.</li>
+                  <li><b>Lessons learned</b> from earlier runs, e.g. "label guesses ASSUMPTION and keep the line moving".</li>
+                </ul>
+                <p>Keep them short: they go to every member with the brief on every reply. Put the app itself in the brief, and your rules for the team here.</p>
+              </details>
               <div className="modal-foot">
                 <button className="mf ghost" onClick={() => setProjEdit(null)}>Cancel</button>
                 <button className="mf go" onClick={saveProject} disabled={!projEdit.name.trim()}>{projEdit.id ? "Save" : "Create project"}</button>
@@ -3825,6 +3975,23 @@ const CSS = `
 .doc-attach{flex:none;width:42px;height:42px;border-radius:12px;border:1px solid rgba(157,107,255,.35);background:rgba(157,107,255,.1);color:var(--cyan,#22E5FF);display:inline-flex;align-items:center;justify-content:center;transition:border-color .15s,box-shadow .15s,transform .15s,background .15s;}
 .doc-attach:hover:not(:disabled){border-color:var(--cyan,#22E5FF);box-shadow:0 0 16px -6px var(--cyan,#22E5FF);transform:translateY(-1px);}
 .doc-attach:disabled{opacity:.4;}
+.doc-attach.doc-paste{width:auto;padding:0 12px;font-size:12px;font-weight:600;letter-spacing:.01em;}
+.ls-tools{display:flex;gap:8px;align-items:center;flex:none;}
+.line-start.over{border-color:rgba(34,229,255,.7);box-shadow:0 0 28px -10px rgba(34,229,255,.8);}
+.line-start .doc-chips{padding:0 0 10px;}
+.synth-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
+.synth-acts .ro-btn{margin-top:0;}
+.ro-btn.ghost{background:transparent;color:var(--text);border:1px solid var(--hair2);}
+.brief-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:-6px 0 12px;}
+.mf.sm{padding:7px 12px;font-size:12px;}
+.brief-count{font-size:11.5px;color:var(--muted);}
+.brief-count.long{color:var(--gold);}
+.advice{margin:-4px 0 14px;border:1px solid var(--hair);border-radius:11px;padding:8px 12px;background:rgba(255,255,255,.02);}
+.advice summary{cursor:pointer;font-size:12.5px;color:var(--text);font-weight:600;}
+.advice ul{margin:8px 0 4px;padding-left:18px;font-size:12.5px;line-height:1.55;color:var(--muted);}
+.advice li{margin:3px 0;}
+.advice b{color:var(--text);font-weight:600;}
+.advice p{font-size:12px;color:var(--muted);margin:6px 0 2px;line-height:1.5;}
 .bubble-atts,.rec-atts{margin-top:8px;font-size:11px;font-family:var(--mono);letter-spacing:.02em;color:rgba(3,17,28,.72);opacity:.9;}
 .rec-atts{color:var(--muted);margin-top:6px;}
 

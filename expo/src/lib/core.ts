@@ -58,7 +58,7 @@ export type War = { prompt: string; chair: string; takes: Record<string, Take>; 
 export type ArchiveBundle = { at: number; msgs: Msg[] };
 export type RelayLogItem = { from: string; to: string; auto: boolean; manual?: boolean; t: number };
 export type Project = {
-  id: string; name: string; brief: string; createdAt: number;
+  id: string; name: string; brief: string; notes?: string; createdAt: number;
   threads: Record<string, Msg[]>; archive: Record<string, ArchiveBundle[]>;
   feed: FeedItem[]; relayLog: RelayLogItem[]; ledger: LedgerEntry[]; records: Rec[]; war: War;
   briefHistory?: { at: number; name: string; brief: string }[];
@@ -119,7 +119,10 @@ export const SOURCE_LABEL: Record<string, string> = { chat: "Chat", broadcast: "
 
 /* ── prompts ── */
 function projectContext(proj: Project | null | undefined) {
-  return proj ? `PROJECT: ${proj.name}\n${proj.brief || "(No brief written yet — ask the operator what the app is before assuming.)"}` : "";
+  if (!proj) return "";
+  const notes = String(proj.notes || "").trim();
+  return `PROJECT: ${proj.name}\n${proj.brief || "(No brief written yet — ask the operator what the app is before assuming.)"}` +
+    (notes ? `\n\nTHE OPERATOR'S ADVICE NOTES FOR THIS PROJECT (standing guidance: follow it in every reply; if it conflicts with the brief or a teammate, say so plainly and ask):\n${notes}` : "");
 }
 
 const bullets = (a?: string[]) => (a || []).map(x => `- ${x}`).join("\n");

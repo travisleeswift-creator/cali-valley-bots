@@ -48,7 +48,10 @@ The studio handbook is in `team/TEAM.md`.
 - **Design & Brand round:** Amara leads. Alexander, Sophia, Diego and Isabella follow with her direction in front of them. Marcus chairs and holds the performance gate.
 - **War Room chair:** Marcus (default), Elena or Jonas.
 - **Ledger gates:** Design Lock (Amara), Security (Levi), QA (Jonas). The Security and QA gate keys are the same as v2's (`levi`, `jonas`), so a v2 backup keeps its gate ticks.
-- **Document upload:** in the War Room and in station 1's chat (Elena). Text, PDF and Word files are read on this device, and their names are filed in Records.
+- **Briefs by upload or paste (3.1):** in Start the line, station 1's chat (Elena) and the War Room. Text, PDF and Word files are read on this device; **Paste** adds long text as a named document. Their names are filed in Records.
+- **War Room → the line (3.1):** under the room's answer, **Send to the line** starts the line with it; **Edit it first** puts it in the Start the line box.
+- **Advice notes (3.1):** Edit project has an "Advice notes for the team" field. Every member follows them on every reply. The dialog also gives advice on writing a strong brief and can read a file into the brief.
+- **Claude model (3.1, Claude page):** Claude Opus 5.5 at high effort by default; change it in Settings → Claude model.
 
 ## Data
 - **Storage keys:** `cali_valley_bots_v3` and `cali_valley_bots_v3_settings`. v3.0 never reads, writes or changes the v2 record (`cali_valley_bots_v1`).

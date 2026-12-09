@@ -1,5 +1,19 @@
 # Cali Valley Bots
 
+## 3.1 — 9 Dec 2026 · Briefs by upload or paste, War Room answers onto the line, advice notes, Claude Opus 5.5
+Travis's request: upload options for briefs (as in Cali Valley Art), Convene's answer pushed onto the line, upload or paste text, Opus 5.5 plugged in, and advice notes in the Edit options.
+- **Start the line takes files and pasted text.** Use the clip (text, PDF or Word), drop a file on the box, or use **Paste** to add long text as a named document. Elena receives the documents with the brief, and their names are filed in Records.
+- **Paste text everywhere a document can go:** Start the line, Elena's chat, and the War Room. Pasted text is sent like an uploaded file (named "Pasted text 1", or a name you choose).
+- **War Room → the line.** Under the room's answer (and the Design & Brand summary) there are now two buttons. **Send to the line → Elena** starts the line with the answer, and the question it answered. **Edit it first in Start the line** puts it in the box to change before sending.
+- **Edit project has advice notes.** A new "Advice notes for the team" field holds your standing rules for the project. Every member receives the notes with the brief on every reply, and they are kept in the project's history when edited.
+- **Edit project helps with the brief:**
+  - Short advice on what makes a strong brief and what to put in advice notes.
+  - A character count, with a warning when the brief is long.
+  - **Add text from a file**, which reads a text, PDF or Word file into the brief box to check before saving.
+- **Claude model (Claude page only):** the team now asks for **Claude Opus 5.5** at **high** effort by default. In Settings → Claude model you can change it to the most capable tier or your account's everyday model, and set the effort to high, medium or low. Settings shows which model answered last. If Opus 5.5 isn't available to the account, Claude answers on the most capable tier instead, without an error.
+- The Design & Brand round's lead label now follows the lead's name instead of a fixed one.
+- Version 3.1. Phone app 3.1.0 (advice notes reach the team's prompts on the phone too; the phone's edit screen is unchanged).
+
 ## 3.0 — 9 Dec 2026 · Built like Cali Valley Art v1.5
 Travis's request: build Cali Valley Bots "the same as cali vali art v1.5 is built".
 - **New engine.** Bots now runs on the Cali Valley Art v1.5 console. This brings the neon development Line view, Start the line, the full-reply hand-offs, the text-and-code line rule, the loop guard, the end-of-line stop, the size guard, and document upload in the War Room and station 1. It also keeps the Design & Brand round, Build it, zip, GitHub, Records, the Ledger, backups and Sync.
