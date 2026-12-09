@@ -2485,7 +2485,7 @@ export default function App() {
   function warLineBrief() {
     const w = war || {}, sy = w.synth;
     if (!sy || sy.status !== "done") return "";
-    const asked = String(w.asked || w.prompt || "").trim();
+    const asked = String(w.asked || w.prompt || "").split("\n\n----- Attached document:")[0].trim();
     const chair = byId[sy.chair] ? first(byId[sy.chair].name) : "the chair";
     return `${w.mode === "design" ? "DESIGN & BRAND SUMMARY" : "WAR ROOM ANSWER"} (chaired by ${chair})` +
       (asked ? ` — the question was: ${asked.length > 600 ? asked.slice(0, 600) + "…" : asked}` : "") + `\n\n${sy.text}`;
@@ -2678,7 +2678,7 @@ export default function App() {
                 {docChips("line", startDocs)}
                 <div className="ls-row">
                   <div className="ls-tools">{attachBtn("line", startDocInputRef)}</div>
-                  <textarea rows={2} value={lineBrief} onChange={e => setLineBrief(e.target.value)} disabled={locked}
+                  <textarea rows={lineBrief.length > 240 ? 7 : 2} value={lineBrief} onChange={e => setLineBrief(e.target.value)} disabled={locked}
                     onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); startLine(); } }}
                     placeholder="e.g. A booking app for a local cleaning business: customers book and pay a deposit on their phone, the owner sees the week's jobs, installable, free to host…" />
                   <button className="send" onClick={() => startLine()} disabled={locked || docBusy || (!lineBrief.trim() && !startDocs.some(d => d.text && !d.error))}>Start at station 1</button>
