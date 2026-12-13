@@ -1,5 +1,16 @@
 # Cali Valley Bots
 
+## 3.1.2 — 11 Dec 2026 · Build it: big files written in sections
+- A file that came back empty, or failed last time, is written in sections: its writer lists the sections (3 to 6), then writes one per reply, each carrying on from the file so far, and the app joins them. The writer still writes every line.
+- A section cut off by the reply-length limit carries on from where it stopped. If a section fails, the finished sections are kept and Resume carries on from the next one.
+
+## 3.1.1 — 11 Dec 2026 · Build it: a window that scrolls, files you can watch being written, cut-off files carried on
+- The code window fits the visible screen and scrolls; its bottom row (Resume, Build again, Download zip, Copy, Whole project zip, Push to GitHub) is pinned on screen.
+- On the Claude page, the file being written fills in as the text arrives, with a cursor at the end. Only finished or cut-off text is saved.
+- A file cut off by the reply-length limit carries on from its last unfinished line (up to four more parts per run); pieces are joined with repeated text removed. Resume carries on a cut-off file instead of writing it again.
+- If a carry-on call fails, the part already written is kept.
+- The wordmark still reads "Cali Valley Bots v3.1".
+
 ## 3.1 — 9 Dec 2026 · Briefs by upload or paste, War Room answers onto the line, advice notes, Claude Opus 5.5
 Travis's request: upload options for briefs (as in Cali Valley Art), Convene's answer pushed onto the line, upload or paste text, Opus 5.5 plugged in, and advice notes in the Edit options.
 - **Start the line takes files and pasted text.** Use the clip (text, PDF or Word), drop a file on the box, or use **Paste** to add long text as a named document. Elena receives the documents with the brief, and their names are filed in Records.

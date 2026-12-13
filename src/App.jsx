@@ -753,6 +753,47 @@ function stripFence(t) {
   const m = s.match(/^\s*```[\w.+-]*[^\n]*\n([\s\S]*?)\n?```\s*$/);
   return (m ? m[1] : s).replace(/\s+$/, "") + "\n";
 }
+/* v3.1.1: a file cut off by the reply-length limit is carried on from where it
+   stopped, never started again. The writer rewrites the last unfinished line
+   and everything after it; the pieces are joined with any repeated text removed. */
+const CONTINUE_MAX = 4;
+const CONTINUE_ASK = "Your reply was cut off by the reply-length limit. Carry on writing the same file. Start with its last line above, which may be unfinished: write that line again in full, then everything after it. Do not repeat anything before that line. No code fence, no commentary. If the file was already complete, reply with only END.";
+/* a leading ```lang line on a reply that was cut off (so has no closing fence) */
+const OPEN_FENCE = /^\s*```[\w.+-]*[^\n]*\n/;
+function openFence(path, text) {
+  const s = String(text || "").replace(/^\uFEFF/, "");
+  if (/\.(md|markdown|mdx)$/i.test(path || "")) return { fenced: false, body: s };
+  const m = s.match(OPEN_FENCE);
+  return m ? { fenced: true, body: s.slice(m[0].length) } : { fenced: false, body: s };
+}
+/* keep the head up to its last complete line: the writer starts again from the unfinished one */
+function headToLastLine(s) {
+  const t = String(s || ""); const i = t.lastIndexOf("\n");
+  return i < 0 ? "" : t.slice(0, i + 1);
+}
+/* v3.1.2: big files written in sections */
+const SECTION_PLAN_ASK = "This file is too big to write in one reply, so it will be written in sections, one per reply. Do not write the file yet. List its sections in order. Reply with only a JSON array of 3 to 6 objects, like [{\"title\": \"...\", \"covers\": \"one line on what this section contains\"}], and no other text.";
+function parseSections(text) {
+  try {
+    const s = String(text || ""), a = s.indexOf("["), b = s.lastIndexOf("]");
+    const arr = JSON.parse(s.slice(a, b + 1)).map(x => ({ title: String(x.title || "").trim().slice(0, 120), covers: String(x.covers || "").trim().slice(0, 300) })).filter(x => x.title);
+    if (arr.length >= 2 && arr.length <= 8) return arr;
+  } catch {}
+  return [1, 2, 3].map(n => ({ title: `Part ${n} of 3`, covers: n === 1 ? "the first third of the file" : n === 2 ? "the middle third" : "the last third, ending the file properly" }));
+}
+/* join a continuation to the head, dropping any text it repeats from the head's end */
+function joinPieces(head, more) {
+  const a = String(head || ""), b = String(more || "");
+  const max = Math.min(4000, a.length, b.length);
+  for (let k = max; k >= 20; k--) if (a.endsWith(b.slice(0, k))) return a + b.slice(k);
+  return a + b;
+}
+/* a continuation wrapped whole in a fence loses the fence; anything else is kept as written */
+function unwrapPiece(t) {
+  const s = String(t || "");
+  const m = s.match(/^\s*```[\w.+-]*[^\n]*\n([\s\S]*?)\n?```\s*$/);
+  return m ? m[1] : s;
+}
 /* first {...} JSON object in a reply */
 function parseJSONReply(t) {
   const s = String(t || "").replace(/```(?:json)?/gi, "");
@@ -1293,6 +1334,19 @@ function useFitToVisible() {
   }, []);
 }
 
+/* v3.1.1: the code pane. While a file is being written it shows the text as it
+   arrives and follows the end, unless the reader has scrolled up to look. */
+function CodePane({ text, live }) {
+  const ref = useRef(null), follow = useRef(true);
+  useEffect(() => { const el = ref.current; if (el && live && follow.current) el.scrollTop = el.scrollHeight; }, [text, live]);
+  return (
+    <pre ref={ref} className={"cb-code" + (live ? " live" : "")} tabIndex={0} aria-live="off"
+      onScroll={ev => { const el = ev.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
+      {text}{live ? <span className="cb-caret" aria-hidden="true" /> : null}
+    </pre>
+  );
+}
+
 export default function App() {
   useFitToVisible();
   const [data, setData] = useState(null);
@@ -1344,6 +1398,17 @@ export default function App() {
   const [codeView, setCodeView] = useState(null);       // { pid, id, sel } while the code view is open
   const [codeRunning, setCodeRunning] = useState(null); // build id while the team is writing it
   const [codeStep, setCodeStep] = useState("");
+  /* v3.1.1: the file being written, shown as its text arrives. Kept out of the
+     saved record (only finished or cut-off text is saved), redrawn at most
+     every 200 ms. */
+  const [liveFile, setLiveFile] = useState(null);
+  const liveRef = useRef({ timer: null, next: null });
+  const liveFeed = (id, path, head) => ({ text } = {}) => {
+    const L = liveRef.current;
+    L.next = { id, path, text: head + openFence(path, text).body };
+    if (!L.timer) L.timer = setTimeout(() => { L.timer = null; if (L.next) setLiveFile(L.next); }, 200);
+  };
+  const liveClear = () => { const L = liveRef.current; clearTimeout(L.timer); L.timer = null; L.next = null; setLiveFile(null); };
   const codeRunningRef = useRef(null);
   const codeStopRef = useRef(false);
   const [ghSaved, setGhSaved] = useState(() => ghToken.get());
@@ -2152,14 +2217,94 @@ export default function App() {
         setCodeStep(`Writing ${i + 1} of ${total} · ${f.path} — ${first(who.name)}`);
         updFile(bpid, id, f.path, { status: "writing", error: "" });
         setCodeView(v => v && v.id === id ? { ...v, sel: f.path } : v);
+        let partial = null;   // v3.1.1: text kept so far if a carry-on call fails
+        let secKept = null;   // v3.1.2: text of the sections finished so far
+        const sys = codeFilePrompt(who, proj), brief = fileBrief(cur, f, planDoc);
+        /* One reply plus up to CONTINUE_MAX carry-ons, each carrying on from the last
+           unfinished line. msgs ask for the text; head is any text already kept. */
+        const writeOn = async (msgs, start0, label) => {
+          let content = start0 || "", fenced = false, cut = true, parts = 0, carried = false;
+          if (!start0) {
+            const r = await callAI(sys, msgs, { maxTokens: fileTokens(), onText: liveFeed(id, f.path, label.head || "") });
+            cut = r.stop === "max_tokens"; parts = 1;
+            if (cut) ({ fenced, body: content } = openFence(f.path, r.text));
+            else content = stripFence(r.text);
+          }
+          while (cut && parts < CONTINUE_MAX + 1 && !codeStopRef.current) {
+            const head = headToLastLine(content);
+            setCodeStep(`Carrying on ${label.what} from where it stopped (part ${parts + 1}) — ${first(who.name)}`);
+            partial = (label.head || "") + content.replace(/\s+$/, "") + "\n";
+            updFile(bpid, id, f.path, { status: "writing", content: partial, error: "" });
+            const r = await callAI(sys, [...msgs, { role: "assistant", content }, { role: "user", content: CONTINUE_ASK }],
+              { maxTokens: fileTokens(), onText: liveFeed(id, f.path, (label.head || "") + head) });
+            parts++; carried = true;
+            const more = String(r.text || "");
+            cut = r.stop === "max_tokens";
+            if (/^\s*END\s*$/.test(more)) { cut = false; break; }
+            content = joinPieces(head, unwrapPiece(more));
+          }
+          /* a closing fence left by a writer who opened with one: dropped only when it is
+             unmatched, so a Markdown file's own fenced blocks are kept */
+          if (!cut && (fenced || carried) && (content.match(/^```/gm) || []).length % 2 === 1) content = content.replace(/\n?```\s*$/, "");
+          return { content: content.replace(/\s+$/, "") + "\n", cut, parts };
+        };
+        /* v3.1.2: a file that failed last time, or came back empty, is written in
+           sections: the writer lists them, then writes one per reply, and the app joins them. */
+        const writeSections = async () => {
+          let secs = Array.isArray(f.sections) && f.sections.length ? f.sections : null;
+          let k = secs ? Math.min(f.secDone || 0, secs.length) : 0;
+          let content = secs && k > 0 ? String(f.content || "") : "";
+          secKept = content;
+          if (!secs) {
+            setCodeStep(`Planning ${f.path} in sections — ${first(who.name)}`);
+            const r = await callAI(sys, [{ role: "user", content: brief + "\n\n" + SECTION_PLAN_ASK }], { maxTokens: 1500 });
+            secs = parseSections(r.text);
+            updFile(bpid, id, f.path, { sections: secs, secDone: 0 });
+          }
+          const list = secs.map((x, j) => `${j + 1}. ${x.title} — ${x.covers}`).join("\n");
+          for (; k < secs.length && !codeStopRef.current; k++) {
+            const x = secs[k], last = k === secs.length - 1;
+            setCodeStep(`Writing ${f.path}, section ${k + 1} of ${secs.length}: ${x.title} — ${first(who.name)}`);
+            const ask = `${brief}\n\nTHIS FILE IS WRITTEN IN SECTIONS, ONE PER REPLY:\n${list}\n\n` +
+              `NOW WRITE SECTION ${k + 1} OF ${secs.length}: ${x.title} — ${x.covers}\n` +
+              (k === 0 ? "Start the file from its first line, with its header comment. " : "Carry on straight after the file so far, shown below. Do not repeat anything already written. ") +
+              "Write only this section's text: no code fence, no commentary. " +
+              (last ? "This is the last section, so end the file properly." : "Stop at the end of this section.") +
+              (k > 0 ? `\n\nTHE FILE SO FAR${content.length > 40000 ? " (its last 40,000 characters)" : ""}:\n${content.slice(-40000)}` : "");
+            const head = content ? content.replace(/\s+$/, "") + "\n\n" : "";
+            const piece = await writeOn([{ role: "user", content: ask }], "", { what: `${f.path}, section ${k + 1}`, head });
+            content = head + piece.content;
+            partial = content;
+            if (!piece.cut) secKept = content;
+            updFile(bpid, id, f.path, { status: piece.cut ? "truncated" : "writing", content, secDone: piece.cut ? k : k + 1, error: "" });
+            if (piece.cut) { updFile(bpid, id, f.path, { content: secKept }); return { content: secKept, cut: true, parts: piece.parts, sec: `section ${k + 1} of ${secs.length}` }; }
+          }
+          return { content, cut: k < secs.length, parts: 0, sec: k < secs.length ? `section ${k + 1} of ${secs.length}` : "" };
+        };
         try {
-          const r = await callAI(codeFilePrompt(who, proj), [{ role: "user", content: fileBrief(cur, f, planDoc) }], { maxTokens: fileTokens() });
-          const cut = r.stop === "max_tokens";
-          updFile(bpid, id, f.path, { status: cut ? "truncated" : "done", content: stripFence(r.text), at: Date.now(), error: cut ? "This file hit the reply-length limit and may be cut short. Press Resume to have it written again, or raise Max reply length in Settings." : "" });
+          let out;
+          if (Array.isArray(f.sections) && f.sections.length && (f.secDone || 0) < f.sections.length) out = await writeSections();
+          else if (f.status === "truncated" && f.content) {
+            /* v3.1.1: cut off last time — carry on from where it stopped */
+            const o = openFence(f.path, f.content);
+            out = await writeOn([{ role: "user", content: brief }], o.body.replace(/\n$/, ""), { what: f.path });
+          } else if (f.status === "failed") out = await writeSections();
+          else {
+            try { out = await writeOn([{ role: "user", content: brief }], "", { what: f.path }); }
+            catch (e) { if (String(e.message) !== "empty") throw e; out = await writeSections(); }
+          }
+          liveClear();
+          updFile(bpid, id, f.path, { status: out.cut ? "truncated" : "done", content: out.content, at: Date.now(),
+            ...(out.cut ? {} : { sections: null, secDone: null }),
+            error: out.cut ? (out.sec ? `Stopped at ${out.sec}. Press Resume to carry on from there.` : `This file is still cut short after ${out.parts} part${out.parts === 1 ? "" : "s"}. Press Resume to carry on from where it stopped.`) : "" });
           fails = 0;
         } catch (err) {
+          liveClear();
           const code = String(err.message || "network");
-          updFile(bpid, id, f.path, { status: "failed", error: errorLine(code) });
+          const g = getBuild(bpid, id).files.find(x => x.path === f.path) || {};
+          if (Array.isArray(g.sections) && g.sections.length) updFile(bpid, id, f.path, { status: "failed", content: secKept != null ? secKept : String(g.content || ""), error: `${errorLine(code)} The sections written so far are kept; Resume carries on from the next one.` });
+          else if (partial) updFile(bpid, id, f.path, { status: "truncated", content: partial, error: `${errorLine(code)} The part written so far is kept; Resume carries on from where it stopped.` });
+          else updFile(bpid, id, f.path, { status: "failed", error: errorLine(code) });
           if (["400", "401", "403"].includes(code) || ++fails >= 3) throw err;
         }
       }
@@ -3388,7 +3533,11 @@ export default function App() {
                       </div>
                       {sel.purpose && <div className="cb-purpose">{sel.purpose}</div>}
                       {sel.error && <div className="cb-err">{sel.error}</div>}
-                      <pre className="cb-code">{sel.content || (sel.status === "writing" ? "Writing…" : "Not written yet.")}</pre>
+                      {(() => {
+                        const lv = liveFile && liveFile.id === b.id && liveFile.path === sel.path && sel.status === "writing" ? liveFile.text : null;
+                        return <CodePane key={b.id + ":" + sel.path} live={lv != null}
+                          text={lv != null ? lv : (sel.content || (sel.status === "writing" ? "Writing…" : "Not written yet."))} />;
+                      })()}
                     </>) : <div className="cb-empty">The file list appears here as soon as the plan is ready.</div>}
                   </div>
                 </div>
@@ -4153,7 +4302,7 @@ const CSS = `
 .ic-btn.build.code{color:#0B1026;background:linear-gradient(180deg,#9BE5BF,var(--green));border-color:var(--green);font-weight:600;}
 .ic-btn.build.code:hover:not(:disabled){filter:brightness(1.07);}
 .ic-btn:disabled{opacity:.45;cursor:not-allowed;}
-.modal.code-modal{max-width:1080px;max-height:94%;display:flex;flex-direction:column;overflow:hidden;}
+.modal.code-modal{max-width:1080px;max-height:94%;display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;--px:23px;--pb:21px;}
 .cb-status{margin-bottom:10px;}
 .cb-line{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);line-height:1.4;}
 .cb-bar{height:5px;border-radius:99px;background:rgba(190,205,255,.1);margin-top:8px;overflow:hidden;}
@@ -4161,7 +4310,7 @@ const CSS = `
 .cb-sum{font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:10px;}
 .cb-sum code{font-family:var(--mono);font-size:11.5px;color:var(--gold2);}
 .cb-vers{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;}
-.cb-body{flex:1;min-height:300px;display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;margin-bottom:12px;overflow:hidden;}
+.cb-body{flex:1 1 auto;min-height:260px;display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;margin-bottom:12px;overflow:hidden;}
 .cb-tree{overflow-y:auto;border:1px solid var(--hair);border-radius:13px;background:rgba(6,9,23,.45);padding:6px 0;}
 .cb-dir{font-family:var(--mono);font-size:11px;color:var(--muted);padding:5px 10px;}
 .cb-file{display:flex;align-items:center;gap:7px;width:100%;text-align:left;background:none;border:none;border-left:2px solid transparent;color:var(--text);font-family:var(--mono);font-size:11.5px;padding:5px 10px;}
@@ -4193,7 +4342,10 @@ const CSS = `
 .cb-gh{font-size:12px;color:var(--gold2);margin-bottom:10px;}
 .cb-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#A9EFE6;background:rgba(79,209,197,.09);border:1px solid rgba(79,209,197,.28);border-radius:11px;padding:8px 11px;margin-bottom:10px;line-height:1.45;}
 .cb-note span{flex:1;min-width:200px;}
-.cb-foot{flex-wrap:wrap;align-items:center;justify-content:flex-start;}
+.cb-foot{flex-wrap:wrap;align-items:center;justify-content:flex-start;position:sticky;bottom:calc(-1 * var(--pb));z-index:2;margin:0 calc(-1 * var(--px)) calc(-1 * var(--pb));padding:12px var(--px) var(--pb);background:linear-gradient(180deg,rgba(9,10,30,.9),rgba(7,8,24,.98) 40%);border-top:1px solid var(--hair);}
+.cb-caret{display:inline-block;width:.55em;height:1.1em;vertical-align:-.18em;margin-left:1px;background:#7FD6A8;animation:cbBlink 1s steps(1) infinite;}
+@keyframes cbBlink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.cb-caret{animation:none}}
 .cb-projrepo span:last-child{color:var(--muted);}
 .cb-att{border:1px solid var(--hair);background:var(--panel);border-radius:11px;padding:8px 11px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px;font-size:12px;}
 .cb-att-h{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;}
@@ -4209,7 +4361,7 @@ const CSS = `
 .set-steps{font-size:12.5px;color:var(--muted);line-height:1.6;margin:0 0 12px;padding-left:18px;}
 .set-steps b{color:var(--text);font-weight:600;}
 .set-steps a{color:var(--teal);}
-@media (max-width:760px){.cb-body{grid-template-columns:1fr;grid-template-rows:140px minmax(240px,1fr);}.modal.code-modal{padding:16px;}.cb-spacer{display:none;}}
+@media (max-width:760px){.cb-body{grid-template-columns:1fr;grid-template-rows:140px minmax(240px,1fr);}.modal.code-modal{padding:16px;--px:16px;--pb:16px;}.cb-spacer{display:none;}}
 
 /* command palette */
 .pal-wrap{position:fixed;inset:0;z-index:80;display:flex;justify-content:center;align-items:flex-start;padding:11vh 16px 16px;background:rgba(4,6,16,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);animation:fadeIn .16s ease both;}
