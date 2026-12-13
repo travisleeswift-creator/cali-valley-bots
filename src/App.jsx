@@ -129,8 +129,18 @@ let AI = { ...DEFAULT_SETTINGS };
 const AI_PROVIDERS = [
   { id: "anthropic", label: "Anthropic", base: "https://api.anthropic.com/v1", style: "anthropic" },
   { id: "openai", label: "OpenAI", base: "https://api.openai.com/v1", style: "openai" },
-  { id: "openrouter", label: "OpenRouter", base: "https://openrouter.ai/api/v1", style: "openai" },
+  { id: "openrouter", label: "OpenRouter", base: "https://openrouter.ai/api/v1", style: "openai", model: "nvidia/nemotron-3-ultra-550b-a55b:free", key: "sk-or-…",
+    models: ["nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free", "qwen/qwen3.7-plus", "qwen/qwen3-coder", "x-ai/grok-4.7"] },
   { id: "groq", label: "Groq", base: "https://api.groq.com/openai/v1", style: "openai" },
+  /* v3.1 AI link: NVIDIA NIM, xAI Grok and Qwen. NVIDIA doesn't accept calls straight
+     from a web page (no CORS), so its preset goes through this site's pass-through
+     relay (/api/ai/nvidia): the key is forwarded to NVIDIA, never stored or logged. */
+  { id: "nvidia", label: "NVIDIA NIM", base: "https://integrate.api.nvidia.com/v1", style: "openai", relay: "nvidia", model: "moonshotai/kimi-k3.1-pro", key: "nvapi-…",
+    models: ["moonshotai/kimi-k3.1-pro", "nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-super-vl-120b-a12b", "mistralai/mistral-large-4-1t-a52b", "z-ai/glm-5.3-flash", "minimaxai/minimax-m3.1-flash", "nvidia/nemotron-3.5-lightning-30b-a3b"] },
+  { id: "xai", label: "xAI Grok", base: "https://api.x.ai/v1", style: "openai", model: "grok-4.7", key: "xai-…",
+    models: ["grok-4.7", "grok-4.6", "grok-4.5"] },
+  { id: "qwen", label: "Qwen (Alibaba Cloud Model Studio)", base: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", style: "openai", model: "qwen-plus", key: "sk-…",
+    models: ["qwen-plus", "qwen-max", "qwen-flash", "qwen3-coder-plus", "qwen3-coder-flash"] },
   { id: "custom", label: "Custom — any compatible server", base: "", style: null },
 ];
 const providerOf = s => AI_PROVIDERS.find(p => p.id === (s && s.provider)) || AI_PROVIDERS[0];
@@ -142,9 +152,17 @@ function isLocalUrl(u) {
     return h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0.0.0.0" || /^127\./.test(h);
   } catch (_) { return false; }
 }
+const AI_RELAY_BASE = "https://cali-valley-bots.travisleeswift.workers.dev/api/ai";
+/* v3.1: a relay provider whose Base URL is still its preset goes through the site's relay. */
+function aiRelayOf(s) {
+  const p = providerOf(s);
+  return p.relay && aiBaseOf(s) === p.base.replace(/\/+$/, "") ? `${AI_RELAY_BASE}/${p.relay}/chat/completions` : "";
+}
 function aiEndpointOf(s) {
   const base = aiBaseOf(s);
   if (!base) return "";
+  const relay = aiRelayOf(s);
+  if (relay) return relay;
   if (aiStyleOf(s) === "anthropic") return /\/messages$/.test(base) ? base : `${base}/messages`;
   return /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
 }
@@ -437,7 +455,7 @@ function errorLine(code) {
   }
   if (/^5\d\d$/.test(code)) return `Server error ${code} upstream. Press Retry in a moment.`;
   if (["401", "403"].includes(code) && outside) return `Request rejected (${code}). Check the API key, Base URL or Proxy URL in Settings, then press Retry.`;
-  if (code === "400" && outside) return "Request rejected (400). Usually the model name isn't one your provider offers, or the account is out of credit. Check Settings — this won't fix itself by retrying.";
+  if (code === "400" && outside) return "Request rejected (400). Usually the model name isn't one your provider offers, the API key is wrong (xAI answers a wrong key with 400), or the account is out of credit. Check Settings — this won't fix itself by retrying.";
   if (code === "404" && outside) return "Not found (404). Check the Base URL and the model name in Settings, then press Retry.";
   if (["400", "401", "403"].includes(code)) return `Request rejected (${code}). This one won't fix itself by retrying — tell your operator.`;
   return `Call failed (${code}). Press Retry.`;
@@ -2000,6 +2018,8 @@ export default function App() {
       const baseUrl = next.base && untouched ? next.base : s.baseUrl;
       let model = s.model;
       if (next.style !== "anthropic" && model === DEFAULT_MODEL) model = "";
+      /* v3.1: a provider with a suggested model fills it in when the box is empty or holds another provider's suggestion. */
+      if (next.model && (!model || AI_PROVIDERS.some(p => p.model && p.model === model))) model = next.model;
       if (next.id === "anthropic" && !model) model = DEFAULT_MODEL;
       return { ...s, provider: next.id, baseUrl, model };
     });
@@ -3338,7 +3358,7 @@ export default function App() {
             <div className="scroll" ref={scrollRef}>
               <div className="set-card">
                 <div className="set-h">AI link</div>
-                <p className="set-p">{inClaude ? "Inside Claude the team calls Claude directly with no key — these fields are ignored here." : "Outside Claude the team needs an AI link: Anthropic, OpenAI, OpenRouter, Groq, or your own OpenAI- or Anthropic-compatible server (Ollama, LM Studio, vLLM and similar). Pick a provider, check the Base URL, then paste its API key and the model name. A Proxy URL, if set, overrides all of this (recommended — your key stays on your server). Everything here stays on this device only and is never exported or synced."}</p>
+                <p className="set-p">{inClaude ? "Inside Claude the team calls Claude directly with no key — these fields are ignored here." : "Outside Claude the team needs an AI link: Anthropic, OpenAI, OpenRouter, Groq, NVIDIA NIM, xAI Grok, Qwen, or your own OpenAI- or Anthropic-compatible server (Ollama, LM Studio, vLLM and similar). Pick a provider, check the Base URL, then paste its API key and the model name. A Proxy URL, if set, overrides all of this (recommended — your key stays on your server). Everything here stays on this device only and is never exported or synced."}</p>
                 <div className="set-grid">
                   <label className="fld"><span>Provider</span>
                     <select value={settingsDraft.provider || "anthropic"} onChange={e => pickProvider(e.target.value)}>
@@ -3354,14 +3374,15 @@ export default function App() {
                 </div>
                 <label className="fld"><span>Base URL</span>
                   <input value={settingsDraft.baseUrl || ""} placeholder={providerOf(settingsDraft).base || "http://localhost:11434/v1"} onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, baseUrl: v })); }} /></label>
-                <p className="set-p set-note">{settingsDraft.proxyUrl ? <>Calls go to your Proxy URL (it overrides the provider).</> : aiEndpointOf(settingsDraft) ? <>Calls go to <code>{aiEndpointOf(settingsDraft)}</code>{isLocalUrl(aiEndpointOf(settingsDraft)) ? " — a local server needs no key, but it must accept calls from this page (for Ollama, add this site to OLLAMA_ORIGINS)." : "."}</> : <>Add the Base URL of your server, for example http://localhost:11434/v1 for Ollama.</>}</p>
+                <p className="set-p set-note">{settingsDraft.proxyUrl ? <>Calls go to your Proxy URL (it overrides the provider).</> : aiEndpointOf(settingsDraft) ? <>Calls go to <code>{aiEndpointOf(settingsDraft)}</code>{isLocalUrl(aiEndpointOf(settingsDraft)) ? " — a local server needs no key, but it must accept calls from this page (for Ollama, add this site to OLLAMA_ORIGINS)." : aiRelayOf(settingsDraft) ? " — this site's pass-through relay to NVIDIA, because NVIDIA doesn't accept calls straight from a web page. Your key is passed on to NVIDIA and never stored or logged." : "."}</> : <>Add the Base URL of your server, for example http://localhost:11434/v1 for Ollama.</>}</p>
                 <label className="fld"><span>Proxy URL <em>optional · overrides the provider</em></span>
                   <input value={settingsDraft.proxyUrl} placeholder="https://your-proxy.example.com/v1/messages" onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, proxyUrl: v })); }} /></label>
                 <label className="fld"><span>API key <em>{isLocalUrl(aiEndpointOf(settingsDraft)) ? "optional for a local server" : "needed unless you use a Proxy URL"}</em></span>
-                  <input type="password" autoComplete="off" value={settingsDraft.apiKey} placeholder={aiStyleOf(settingsDraft) === "anthropic" ? "sk-ant-…" : "your provider's API key"} onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, apiKey: v })); }} /></label>
+                  <input type="password" autoComplete="off" value={settingsDraft.apiKey} placeholder={providerOf(settingsDraft).key || (aiStyleOf(settingsDraft) === "anthropic" ? "sk-ant-…" : "your provider's API key")} onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, apiKey: v })); }} /></label>
                 <div className="set-grid">
                   <label className="fld"><span>Model{aiStyleOf(settingsDraft) === "anthropic" ? null : <em> exact id your provider lists</em>}</span>
-                    <input value={settingsDraft.model} placeholder={aiStyleOf(settingsDraft) === "anthropic" ? DEFAULT_MODEL : "model id from your provider"} onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, model: v })); }} /></label>
+                    <input value={settingsDraft.model} list={providerOf(settingsDraft).models ? "ai-models-" + providerOf(settingsDraft).id : undefined} placeholder={providerOf(settingsDraft).model || (aiStyleOf(settingsDraft) === "anthropic" ? DEFAULT_MODEL : "model id from your provider")} onChange={e => { const v = e.target.value.trim(); setSettingsDraft(s => ({ ...s, model: v })); }} />
+                    {providerOf(settingsDraft).models && <datalist id={"ai-models-" + providerOf(settingsDraft).id}>{providerOf(settingsDraft).models.map(m => <option key={m} value={m} />)}</datalist>}</label>
                   <label className="fld"><span>Max reply length (tokens)</span>
                     <input type="number" min="256" max="64000" value={settingsDraft.maxTokens} onChange={e => { const v = e.target.value; setSettingsDraft(s => ({ ...s, maxTokens: v })); }} /></label>
                 </div>

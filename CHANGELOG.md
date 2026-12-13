@@ -1,5 +1,14 @@
 # Cali Valley Bots
 
+## 3.1.3 — 13 Dec 2026 · Live on the main site, NVIDIA NIM, xAI Grok and Qwen in the AI link
+Travis's request: put the v3.1 console on the live site and make it work with an NVIDIA NIM key, free Grok and Qwen.
+- **Settings → AI link** now lists **NVIDIA NIM**, **xAI Grok** and **Qwen (Alibaba Cloud Model Studio)** next to Anthropic, OpenAI, OpenRouter and Groq. Picking one fills its Base URL and a suggested model; the Model box offers that provider's current models and still takes any model id typed in. The API key box shows each provider's key shape (nvapi-…, xai-…, sk-…, sk-or-…).
+- **NVIDIA NIM goes through the site's relay.** NVIDIA doesn't accept calls straight from a web page, so the Worker has a pass-through at /api/ai/nvidia/chat/completions. It forwards the caller's own key to NVIDIA and never stores or logs it. xAI, Qwen and OpenRouter accept calls from the page, so they go direct.
+- **OpenRouter** suggests a free model (":free" ids).
+- A 400 reply now also mentions a wrong key (xAI answers a wrong key with 400).
+- **Deploy:** scripts/deploy-gen.mjs targets the live Worker (cali-valley-bots) and writes a service worker (scripts/sw.template.js, same rules as the live v2.2 one) with a new cache name, so installed phones pick up v3.1. index.html registers it outside Claude.
+- Unchanged: the design, wording, team, CVs, line, storage keys and sync.
+
 ## 3.1.2 — 11 Dec 2026 · Build it: big files written in sections
 - A file that came back empty, or failed last time, is written in sections: its writer lists the sections (3 to 6), then writes one per reply, each carrying on from the file so far, and the app joins them. The writer still writes every line.
 - A section cut off by the reply-length limit carries on from where it stopped. If a section fails, the finished sections are kept and Resume carries on from the next one.
