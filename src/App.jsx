@@ -37,7 +37,7 @@ const SETTINGS_KEY = "cali_valley_bots_v3_settings";
 const LEGACY_KEYS = [];   // a new app: there is no older record to import
 const DEFAULT_MODEL = "claude-sonnet-4-6";
 const DEFAULT_MAX_TOKENS = 4000;
-const DEFAULT_SYNC_URL = "https://cali-valley-bots.travisleeswift.workers.dev/api/sync";
+const DEFAULT_SYNC_URL = (typeof location !== "undefined" && location.protocol === "https:" ? location.origin : "https://cali-valley-bots.travisleeswift.workers.dev") + "/api/sync";
 const EXPORT_NUDGE_DAYS = 7;
 
 const STUDIO_BRIEF =
@@ -152,7 +152,7 @@ function isLocalUrl(u) {
     return h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0.0.0.0" || /^127\./.test(h);
   } catch (_) { return false; }
 }
-const AI_RELAY_BASE = "https://cali-valley-bots.travisleeswift.workers.dev/api/ai";
+const AI_RELAY_BASE = (typeof location !== "undefined" ? location.origin : "") + "/api/ai";
 /* v3.1: a relay provider whose Base URL is still its preset goes through the site's relay. */
 function aiRelayOf(s) {
   const p = providerOf(s);
